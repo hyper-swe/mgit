@@ -103,6 +103,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/mgit" ./cmd/mgit/
 
+      - name: Frozen Git commit worktree e2e
+        run: python3 scripts/e2e/exact_git_commit.py "$RUNNER_TEMP/bin/mgit"
+
       - name: Core-loop e2e (init/work/commit/status/squash→git apply/worktree/verify/audit)
         run: bash scripts/e2e/core_loop.sh "$RUNNER_TEMP/bin"
 
