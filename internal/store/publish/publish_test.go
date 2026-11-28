@@ -23,7 +23,7 @@ func TestCompetingEmptyDirectoryKeepsItsIdentity(t *testing.T) {
 	entries, err := os.ReadDir(dest)
 	require.NoError(t, err)
 	require.Empty(t, entries)
-	contents, err := os.ReadFile(filepath.Join(stage, "tracked"))
+	contents, err := os.ReadFile(filepath.Join(stage, "tracked")) //nolint:gosec // fixed name inside t.TempDir
 	require.NoError(t, err)
 	require.Equal(t, "ours", string(contents))
 }

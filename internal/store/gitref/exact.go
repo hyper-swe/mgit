@@ -99,8 +99,11 @@ func portableComponent(name string) bool {
 		return false
 	}
 	for _, prefix := range []string{"COM", "LPT"} {
-		if suffix, ok := strings.CutPrefix(stem, prefix); ok && suffix != "" && strings.Contains("123456789¹²³", suffix) && utf8.RuneCountInString(suffix) == 1 {
-			return false
+		if suffix, ok := strings.CutPrefix(stem, prefix); ok {
+			switch suffix {
+			case "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³":
+				return false
+			}
 		}
 	}
 	return true
