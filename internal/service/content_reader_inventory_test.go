@@ -54,6 +54,7 @@ var contentReaderClasses = map[string]string{
 	"internal/service/diff.go:DiffRange":                                "via:DiffCommits",
 	"internal/service/diff.go:DiffTask":                                 "content",
 	"internal/service/diff.go:DiffTaskSteps":                            "content",
+	"internal/service/exact_fork_base.go:storeFrozenSnapshot":           "raw:tree ID verification of the import result; no managed file content is read",
 	"internal/service/land_service.go:newChain":                         "raw:duplicate-and-position",
 	"internal/service/restore.go:RestoreAll":                            "apply",
 	"internal/service/restore.go:RestoreFile":                           "apply",
