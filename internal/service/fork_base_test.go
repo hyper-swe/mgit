@@ -65,3 +65,17 @@ func TestCommittedForkBase_TreeIsTheCommittedFilesAndNoBranchMoves(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, before, c.ParentID, "the fork base is parented on the current base")
 }
+
+func TestStoreFrozenSnapshotRefusesTreeMismatchWithoutMovingHead(t *testing.T) {
+	env := setupTestEnv(t)
+	before, err := env.repo.Head()
+	require.NoError(t, err)
+	svc := NewSyncService(env.repo, env.wt, env.cs, "", fixedClock())
+	snap := gitref.FrozenSnapshot{Commit: "source", Tree: "wrong", Files: []gitref.CommittedFile{{Path: "tracked", Mode: 0o100644, Content: []byte("committed")}}}
+	base, err := svc.storeFrozenSnapshot(context.Background(), snap)
+	require.ErrorContains(t, err, "differs from source tree")
+	require.Empty(t, base)
+	after, err := env.repo.Head()
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}

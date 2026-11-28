@@ -9,6 +9,8 @@ import (
 	"time"
 
 	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -178,4 +180,73 @@ func TestEnsureSynced_Concurrent_NoCorruption(t *testing.T) {
 	got, err := cs.GetFileFromCommit(context.Background(), head, "c.go")
 	require.NoError(t, err)
 	assert.Equal(t, "package c\n", string(got))
+}
+
+func TestExactForkBaseImportsValidSource(t *testing.T) {
+	env, dir := envOverRealGit(t)
+	repo, err := gogit.PlainOpen(dir)
+	require.NoError(t, err)
+	head, err := repo.Head()
+	require.NoError(t, err)
+	source, err := repo.CommitObject(head.Hash())
+	require.NoError(t, err)
+	// Construct the source objects directly so file modes do not depend on
+	// host chmod behavior or permission to create a symlink.
+	sourceTree, err := source.Tree()
+	require.NoError(t, err)
+	regular, err := sourceTree.FindEntry("main.go")
+	require.NoError(t, err)
+	const target = "main.go"
+	linkBlob := repo.Storer.NewEncodedObject()
+	linkBlob.SetType(plumbing.BlobObject)
+	w, err := linkBlob.Writer()
+	require.NoError(t, err)
+	_, err = w.Write([]byte(target))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	linkHash, err := repo.Storer.SetEncodedObject(linkBlob)
+	require.NoError(t, err)
+	fixture := object.Tree{Entries: []object.TreeEntry{
+		{Name: "link", Mode: filemode.Symlink, Hash: linkHash},
+		*regular,
+		{Name: "run", Mode: filemode.Executable, Hash: regular.Hash},
+	}}
+	treeObj := repo.Storer.NewEncodedObject()
+	require.NoError(t, fixture.Encode(treeObj))
+	source.TreeHash, err = repo.Storer.SetEncodedObject(treeObj)
+	require.NoError(t, err)
+	commitObj := repo.Storer.NewEncodedObject()
+	require.NoError(t, source.Encode(commitObj))
+	frozen, err := repo.Storer.SetEncodedObject(commitObj)
+	require.NoError(t, err)
+
+	before, err := env.repo.Head()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte("dirty\n"), 0600))
+	ctx := context.Background()
+	svc := NewSyncService(env.repo, env.wt, env.cs, "", fixedClock())
+	base, snap, err := svc.ExactForkBase(ctx, frozen.String())
+	require.NoError(t, err)
+	require.NotEmpty(t, base)
+	require.Equal(t, frozen.String(), snap.Commit)
+	stored, err := env.cs.GetCommit(ctx, base)
+	require.NoError(t, err)
+	require.Equal(t, source.TreeHash.String(), stored.TreeHash)
+	require.Equal(t, stored.TreeHash, snap.Tree)
+	entries, err := gitstore.NewTreeStore(env.repo).GetTree(ctx, stored.TreeHash)
+	require.NoError(t, err)
+	modes := map[string]string{}
+	for _, entry := range entries {
+		modes[entry.Path] = entry.Mode
+	}
+	require.Equal(t, map[string]string{"main.go": filemode.Regular.String(), "run": filemode.Executable.String(), "link": filemode.Symlink.String()}, modes)
+	link, err := env.cs.GetFileFromCommit(ctx, base, "link")
+	require.NoError(t, err)
+	require.Equal(t, target, string(link))
+	data, err := env.cs.GetFileFromCommit(ctx, base, "main.go")
+	require.NoError(t, err)
+	require.Equal(t, "package main\n", string(data))
+	after, err := env.repo.Head()
+	require.NoError(t, err)
+	require.Equal(t, before, after)
 }
