@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,4 +52,48 @@ func TestDeliveryReadbackNeedsResolvableHead(t *testing.T) {
 	require.NotNil(t, entry)
 	require.Equal(t, "a.go", entry.Path)
 	require.True(t, entry.TargetExists)
+}
+
+func TestFastForwardDeliveredLosesCommitBetweenReads(t *testing.T) {
+	for _, olderTarget := range []bool{false, true} {
+		name := "current target"
+		if olderTarget {
+			name = "older target"
+		}
+		t.Run(name, func(t *testing.T) {
+			repo, faults, base := faultRepoWithCommit(t)
+			head := createCommitWithFile(t, repo, "a.go", "new contents", "MGIT-9.2")
+			branch, err := repo.CurrentBranch()
+			require.NoError(t, err)
+			target := head
+			if olderTarget {
+				target = base
+			}
+			merge := NewMergeStore(repo)
+			faults.failHash = plumbing.NewHash(head)
+			faults.allowHashReads = 1
+			err = merge.FastForwardDelivered(t.Context(), branch, target)
+			faults.failHash = plumbing.ZeroHash
+			require.Error(t, err)
+			if olderTarget {
+				require.ErrorContains(t, err, "native projection history")
+			} else {
+				require.ErrorContains(t, err, "specific hash")
+			}
+			current, err := repo.Head()
+			require.NoError(t, err)
+			require.Equal(t, head, current)
+			data, err := fs.ReadFile(os.DirFS(repo.Root()), "a.go")
+			require.NoError(t, err)
+			require.Equal(t, "new contents", string(data))
+			err = merge.FastForwardDelivered(t.Context(), branch, target)
+			if olderTarget {
+				var div *ProjectionDivergenceError
+				require.ErrorAs(t, err, &div)
+				require.Equal(t, base, div.GuestBase)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }

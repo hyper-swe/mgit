@@ -41,6 +41,8 @@ type faultStorer struct {
 	// failHash, when set, fails EncodedObject for exactly that object — used to
 	// fault a specific commit (e.g. a merge's source) while others read fine.
 	failHash plumbing.Hash
+	// allowHashReads lets an initial lookup succeed before the same object becomes unreadable.
+	allowHashReads int
 }
 
 func (f *faultStorer) SetEncodedObject(o plumbing.EncodedObject) (plumbing.Hash, error) {
@@ -55,7 +57,10 @@ func (f *faultStorer) EncodedObject(typ plumbing.ObjectType, h plumbing.Hash) (p
 		return nil, errors.New("injected: object read failure")
 	}
 	if f.failHash != plumbing.ZeroHash && h == f.failHash {
-		return nil, errors.New("injected: object read failure (specific hash)")
+		if f.allowHashReads == 0 {
+			return nil, errors.New("injected: object read failure (specific hash)")
+		}
+		f.allowHashReads--
 	}
 	if f.skipObjectReads > 0 {
 		f.objectReads++
