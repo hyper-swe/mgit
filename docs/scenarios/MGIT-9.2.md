@@ -27,3 +27,9 @@ The tests damage the staging record, or put a directory where a record or its te
 A store can hold a commit whose tree is missing, or whose parent is missing. A merge or fast-forward that needs the missing object must report it and leave the branch and working files where they were. A question about history, such as ancestry, a common base, conflicting paths or the list of commits, must return an error. It must not answer "no" or return a partial list as though it were complete.
 
 The tests build these states by adding commit objects, without deleting store files. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2251 of 2472 statements covered (91.1%) at `a7fd386e` to 2263 (91.5%) with these tests. The 95% target is still open.
+
+## A path that must not be written, missing file contents, and refused requests
+
+A recorded tree can name a path outside the working tree, or inside the store's own directory. Checkout, fast-forward and materializing a branch must refuse the whole tree: no file is written and the branch stays. If a file's contents are not in the store, whatever has to read them reports it. A request that cannot be honored, such as one made while HEAD names a branch that does not exist, or a change set that deletes an absent file, is refused with the reason. Cleaning removes untracked files and keeps an edited tracked file.
+
+The tests build these states by adding objects and references. Each unsafe tree also holds many good files, because files are written in no fixed order. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2263 of 2472 statements covered (91.5%) to 2281 (92.3%) with these tests. The 95% target is still open.
