@@ -20,7 +20,9 @@ type WorktreeInfo struct {
 	// ForkBase is the .mgit base commit this task forked from, pinned at
 	// creation. squash/diff compute against it so a later base resync never
 	// corrupts the task's net change (ADR-008 §4). Refs: MGIT-35
-	ForkBase string `json:"fork_base,omitempty"`
+	ForkBase        string `json:"fork_base,omitempty"`
+	SourceGitCommit string `json:"source_git_commit,omitempty"`
+	SourceGitTree   string `json:"source_git_tree,omitempty"`
 	// Prunable reports that the registered path no longer exists on disk: the
 	// row is stale and `mgit worktree prune` clears it — git's word for the
 	// same state. Computed by the service's List from the filesystem, never

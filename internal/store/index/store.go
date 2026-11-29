@@ -219,6 +219,11 @@ func (s *Store) migrate() error {
 	if err := s.ensureColumn(ctx, "worktrees", "fork_base", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	for _, column := range []string{"source_git_commit", "source_git_tree"} {
+		if err := s.ensureColumn(ctx, "worktrees", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	if _, err := s.writeDB.ExecContext(ctx, postMigrationIndexSQL); err != nil {
 		return fmt.Errorf("create post-migration indexes: %w", err)
 	}
