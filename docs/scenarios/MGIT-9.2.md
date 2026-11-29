@@ -15,3 +15,9 @@ When a short write interrupts a sync, the previous record must remain readable a
 A store can hold a branch that points at a commit it no longer has, or at a commit whose tree is missing. An operation that needs the tip must report that it could not read it. It must not move the branch, change the staging area, overwrite a working file or write a partial copy elsewhere. Reading history by hash reports the missing commit or tree in the same way.
 
 The tests build both states by adding references and objects, without deleting store files. This is a coverage change with no production behavior change. On Linux at the base commit `956e27a7`, the Git store package profile reported 2217 of 2472 statements covered (89.7%). With these tests it reported 90.4%. The 95% target is still open.
+
+## A bookkeeping record is damaged or cannot be written
+
+The store keeps small records beside its objects: the staging area, the apply journal, the bound task, the list of generated files, and the records in a linked worktree. If the staging record is damaged, an operation that needs it must say so and leave the record as it was, so a staged selection is not silently replaced. If a record cannot be written or cleared, the caller must be told. Where an earlier journal, task or list exists, it must still read back.
+
+The tests damage the staging record, or put a directory where a record or its temporary file belongs. They do not depend on file permissions. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2235 of 2472 statements covered (90.4%) at `9735e2d7` to 2251 (91.1%) with these tests. The 95% target is still open.
