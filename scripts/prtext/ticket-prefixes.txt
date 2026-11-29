@@ -1,0 +1,8 @@
+# Ticket-id prefixes, one per line, 2 to 8 letters. The name check skips an id
+# with one of these prefixes when its number has at least one dot. Each line
+# narrows what the name check reads, so add only prefixes that commit text
+# already carries as ticket ids.
+FEAT
+HSWE
+MGIT
+MTIX
