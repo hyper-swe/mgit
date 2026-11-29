@@ -114,7 +114,7 @@ func TestUnreadableHead_OperationsFailAndChangeNothing(t *testing.T) {
 				after, stagedErr := repo.StagedSnapshot()
 				require.NoError(t, stagedErr)
 				assert.Equal(t, staged, after, "staging changed")
-				got, readErr := os.ReadFile(file)
+				got, readErr := os.ReadFile(file) //nolint:gosec // test path
 				require.NoError(t, readErr)
 				assert.Equal(t, "keep me\n", string(got))
 				assert.NoDirExists(t, filepath.Join(repo.Root(), "out"))
