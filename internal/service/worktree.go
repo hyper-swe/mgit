@@ -11,6 +11,7 @@ import (
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
 	"github.com/hyper-swe/mgit/internal/store/index"
 	"github.com/hyper-swe/mgit/internal/store/lock"
+	"github.com/hyper-swe/mgit/internal/store/publish"
 )
 
 // WorktreeService orchestrates worktree lifecycle with task binding.
@@ -30,7 +31,8 @@ type WorktreeService struct {
 	// middleware, unit tests), which must NOT re-acquire it: flock is
 	// per-open-file-description, so a second acquire inside the same process
 	// would block on itself. Refs: MGIT-120, ADR-009
-	locker *lock.Guarder
+	locker           *lock.Guarder
+	publishDirectory func(stage, dest string) error
 }
 
 // NewWorktreeService creates a WorktreeService with injected dependencies. The
@@ -38,10 +40,11 @@ type WorktreeService struct {
 // (MGIT-17).
 func NewWorktreeService(idx *index.Store, branch *BranchService, wt *gitstore.WorktreeStore, clock func() time.Time) *WorktreeService {
 	return &WorktreeService{
-		indexStore: idx,
-		branch:     branch,
-		worktree:   wt,
-		clock:      clock,
+		publishDirectory: publish.Directory,
+		indexStore:       idx,
+		branch:           branch,
+		worktree:         wt,
+		clock:            clock,
 	}
 }
 

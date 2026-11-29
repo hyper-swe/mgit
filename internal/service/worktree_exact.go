@@ -237,7 +237,7 @@ func (s *WorktreeService) completeExact(ctx context.Context, r index.WorktreeRes
 		if err := check(r.Stage); err != nil {
 			return nil, err
 		}
-		if err := publish.Directory(r.Stage, r.Path); err != nil {
+		if err := s.publishDirectory(r.Stage, r.Path); err != nil {
 			if errors.Is(err, fs.ErrExist) {
 				if e := s.indexStore.CancelWorktree(ctx, r); e != nil {
 					return nil, e
