@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -41,6 +42,9 @@ func nameHit(text string) bool {
 // in the set, or an id that is part of a longer token.
 func TestJudge_ADottedTicketIDIsNotReadAsAName(t *testing.T) {
 	id := idPrefix + "-41.7.2"
+	// the made-up name in its underscore spelling is one token only as a whole
+	// whitespace word, so it must stay a word of its own beside a masked id
+	underscored := strings.ReplaceAll(testName, "-", "_")
 	tests := []struct {
 		name, text string
 		hit        bool
@@ -68,6 +72,7 @@ func TestJudge_ADottedTicketIDIsNotReadAsAName(t *testing.T) {
 		{"a listed name in brackets before an id", "(" + testName + ")" + id, true},
 		{"a listed name joined to an id by a dot", testName + "." + id, true},
 		{"a listed name after an id and a slash", id + "/" + testName, true},
+		{"an underscored name joined to an id by dots", underscored + "." + id + ".md", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
