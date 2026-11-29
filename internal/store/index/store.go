@@ -204,41 +204,58 @@ func openPools(dbPath string) (*sql.DB, *sql.DB, error) {
 func (s *Store) migrate() error {
 	ctx := context.Background()
 
+	// Acquire SQLite's writer lock before inspecting the schema. A second
+	// opener must see the committed migration, never the pre-ALTER snapshot.
+	conn, err := s.writeDB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fmt.Errorf("begin schema migration: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+
 	// Create all tables
-	if _, err := s.writeDB.ExecContext(ctx, createTablesSQL); err != nil {
+	if _, err := conn.ExecContext(ctx, createTablesSQL); err != nil {
 		return fmt.Errorf("create tables: %w", err)
 	}
 
 	// Additive column migrations for databases created before the
 	// column existed (ALTER ADD COLUMN only — existing rows are never
 	// updated or deleted; new columns read back NULL). Refs: FR-17.18
-	if err := s.ensureColumn(ctx, "task_commits", "sandbox_id", "TEXT"); err != nil {
+	if err := ensureColumn(ctx, conn, "task_commits", "sandbox_id", "TEXT"); err != nil {
 		return err
 	}
 	// ADR-008 (MGIT-35): pin each task's fork-base in the worktree registry.
-	if err := s.ensureColumn(ctx, "worktrees", "fork_base", "TEXT NOT NULL DEFAULT ''"); err != nil {
+	if err := ensureColumn(ctx, conn, "worktrees", "fork_base", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	for _, column := range []string{"source_git_commit", "source_git_tree"} {
-		if err := s.ensureColumn(ctx, "worktrees", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
+		if err := ensureColumn(ctx, conn, "worktrees", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err
 		}
 	}
-	if _, err := s.writeDB.ExecContext(ctx, postMigrationIndexSQL); err != nil {
+	if _, err := conn.ExecContext(ctx, postMigrationIndexSQL); err != nil {
 		return fmt.Errorf("create post-migration indexes: %w", err)
 	}
 
 	// Append a schema_version row whenever the recorded version is
 	// behind (version history is itself append-only).
 	var latest int
-	err := s.readDB.QueryRowContext(ctx,
+	err = conn.QueryRowContext(ctx,
 		"SELECT COALESCE(MAX(version), 0) FROM schema_version").Scan(&latest)
 	if err != nil {
 		return fmt.Errorf("check schema version: %w", err)
 	}
 
 	if latest < schemaVersion {
-		_, err := s.writeDB.ExecContext(ctx,
+		_, err := conn.ExecContext(ctx,
 			"INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
 			schemaVersion, s.clock().UTC().Format(time.RFC3339))
 		if err != nil {
@@ -246,37 +263,25 @@ func (s *Store) migrate() error {
 		}
 	}
 
+	if _, err = conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return fmt.Errorf("commit schema migration: %w", err)
+	}
+	committed = true
 	return nil
 }
 
 // ensureColumn adds a column to an existing table if absent. Purely
 // additive: never rewrites rows, so append-only laws are preserved.
-func (s *Store) ensureColumn(ctx context.Context, table, column, colType string) error {
-	// PRAGMA table_info cannot be parameterized; table/column names here
-	// are compile-time constants from this package, never user input.
-	rows, err := s.readDB.QueryContext(ctx, "PRAGMA table_info("+table+")")
-	if err != nil {
-		return fmt.Errorf("table info %s: %w", table, err)
+func ensureColumn(ctx context.Context, conn *sql.Conn, table, column, colType string) error {
+	var present bool
+	if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)", table, column).Scan(&present); err != nil {
+		return fmt.Errorf("inspect column %s.%s: %w", table, column, err)
 	}
-	defer rows.Close() //nolint:errcheck // non-critical
-
-	for rows.Next() {
-		var cid, notNull, pk int
-		var name, declType string
-		var dflt any
-		if err := rows.Scan(&cid, &name, &declType, &notNull, &dflt, &pk); err != nil {
-			return fmt.Errorf("scan table info: %w", err)
-		}
-		if name == column {
-			return nil
-		}
+	if present {
+		return nil
 	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("table info rows: %w", err)
-	}
-
-	if _, err := s.writeDB.ExecContext(ctx,
-		"ALTER TABLE "+table+" ADD COLUMN "+column+" "+colType); err != nil {
+	// SQLite identifiers are compile-time migration constants, not user input.
+	if _, err := conn.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+column+" "+colType); err != nil {
 		return fmt.Errorf("add column %s.%s: %w", table, column, err)
 	}
 	return nil

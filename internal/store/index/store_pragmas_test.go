@@ -160,6 +160,17 @@ func TestNew_ConcurrentOpensOfSameIndex_AllSucceed(t *testing.T) {
 			_ = stores[i].Close()
 		}
 	}
+
+	// Concurrent openers must publish a single complete migration, not
+	// multiple version records or a database missing either source column.
+	db, err := sql.Open(driverName, dbPath)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	var versions, columns int
+	require.NoError(t, db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM schema_version WHERE version=?", schemaVersion).Scan(&versions))
+	require.Equal(t, 1, versions)
+	require.NoError(t, db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM pragma_table_info('worktrees') WHERE name IN ('source_git_commit','source_git_tree')").Scan(&columns))
+	require.Equal(t, 2, columns)
 }
 
 // TestNew_Pragmas_AreInForceOnBothPools reads the pragmas back rather than
