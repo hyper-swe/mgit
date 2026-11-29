@@ -46,7 +46,7 @@ func inheritedFrom(repo *gogit.Repository, checked checkedRef, bases []string,
 			g.Refs = append(g.Refs, ref.display)
 			continue
 		}
-		files, err := changedFiles(shared)
+		files, err := changedFiles(repo.Storer, shared)
 		if err != nil {
 			return nil, err
 		}

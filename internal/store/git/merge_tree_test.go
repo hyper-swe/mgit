@@ -22,7 +22,7 @@ func mergeCommitFiles(t *testing.T, repo *Repository, hash string) map[string]bl
 	require.NoError(t, err)
 	tree, err := obj.Tree()
 	require.NoError(t, err)
-	files, err := flattenTree(tree)
+	files, err := flattenTree(repo.repo.Storer, tree)
 	require.NoError(t, err)
 	return files
 }

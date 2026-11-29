@@ -81,7 +81,7 @@ func (r *Repository) ComputeRestoreDiffs(targetHash string) (apply []model.FileD
 	if err != nil {
 		return nil, nil, fmt.Errorf("restore diffs: target tree: %w", err)
 	}
-	target, err := flattenTree(targetTree)
+	target, err := flattenTree(r.repo.Storer, targetTree)
 	if err != nil {
 		return nil, nil, fmt.Errorf("restore diffs: flatten target: %w", err)
 	}

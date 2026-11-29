@@ -273,5 +273,5 @@ func (cs *CommitStore) commitTreeFiles(h plumbing.Hash) (map[string]blobEntry, e
 	if err != nil {
 		return nil, fmt.Errorf("squash: read tree for %s: %w", h, err)
 	}
-	return flattenTree(tree)
+	return flattenTree(cs.repo.repo.Storer, tree)
 }

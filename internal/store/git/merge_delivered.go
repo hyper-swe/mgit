@@ -86,7 +86,7 @@ func (m *MergeStore) FastForwardDelivered(ctx context.Context, branch, targetHas
 	if err != nil {
 		return err
 	}
-	target, err := flattenTree(tree)
+	target, err := flattenTree(m.repo.repo.Storer, tree)
 	if err != nil {
 		return err
 	}

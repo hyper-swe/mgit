@@ -10,6 +10,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
 
 // CommittedBlobs returns, READ-ONLY, the file set git has COMMITTED at the
@@ -77,6 +78,11 @@ func headTree(gitDir, headCommit string) (*object.Tree, error) {
 	}
 	tree, err := commit.Tree()
 	if err != nil {
+		return nil, fmt.Errorf("%w: read git HEAD tree: %w", ErrUnsupportedGitState, err)
+	}
+	// Every caller lists the tree's files, which stops silently at a directory
+	// that cannot be read. Refs: HSWE-49
+	if err := gittree.Check(repo.Storer, tree); err != nil {
 		return nil, fmt.Errorf("%w: read git HEAD tree: %w", ErrUnsupportedGitState, err)
 	}
 	return tree, nil

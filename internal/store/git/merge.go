@@ -267,7 +267,7 @@ func (m *MergeStore) commitFiles(hash string) (map[string]blobEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read tree for %s: %w", hash, err)
 	}
-	return flattenTree(tree)
+	return flattenTree(m.repo.repo.Storer, tree)
 }
 
 // ConflictingPaths returns the list of paths that were modified on both
@@ -289,6 +289,11 @@ func (m *MergeStore) ConflictingPaths(_ context.Context, baseHash, leftHash, rig
 		return nil, err
 	}
 
+	for _, commit := range []*object.Commit{base, left, right} {
+		if err := m.repo.checkCommitTree(commit); err != nil {
+			return nil, fmt.Errorf("merge conflict scan: %w", err)
+		}
+	}
 	leftChanges, err := changedPaths(base, left)
 	if err != nil {
 		return nil, fmt.Errorf("merge conflict scan (left): %w", err)

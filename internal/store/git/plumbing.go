@@ -10,6 +10,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
 
 // This file is the SINGLE source of the low-level plumbing primitives that
@@ -185,12 +186,35 @@ func emptyTree(st storer.EncodedObjectStorer) (plumbing.Hash, error) {
 	return writeFlatTree(st, nil)
 }
 
+// checkTrees reports the first unreadable directory in any of the trees, for
+// the reads that go through go-git's tree diff. Refs: HSWE-49
+func (r *Repository) checkTrees(trees ...*object.Tree) error {
+	for _, tree := range trees {
+		if err := gittree.Check(r.repo.Storer, tree); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkCommitTree is checkTrees for a commit's tree. A tree that cannot be
+// opened at all is left to the read that follows, which names the operand.
+// Refs: HSWE-49
+func (r *Repository) checkCommitTree(c *object.Commit) error {
+	tree, err := c.Tree()
+	if err != nil {
+		return nil //nolint:nilerr // the caller's own read reports it
+	}
+	return r.checkTrees(tree)
+}
+
 // flattenTree walks a tree recursively and returns a flat map of full
 // slash-separated paths → blobEntry (hash + mode) for every file (blob and
 // symlink) it contains. The mode is preserved so checkout can restore the
 // executable bit and recreate symlinks. Refs: MGIT-14.7 (#2, #3)
 //
-// Only io.EOF ends the walk successfully; any other error from the walker
+// Only io.EOF ends the walk successfully, and only once gittree.Check has found
+// every directory readable (HSWE-49); any other error from the walker
 // — including go-git's own tree-entry validation (a "." /".." component, a
 // disguised .git entry, a control character) — MUST abort with that error,
 // not be treated as "the tree is empty". Silently swallowing it here would
@@ -204,7 +228,7 @@ func emptyTree(st storer.EncodedObjectStorer) (plumbing.Hash, error) {
 // mgit's own validateRelPath to catch downstream — the escape is still
 // stopped, but by go-git first, so the error path must survive intact.
 // Refs: MGIT-14.7 (#7), GO-2026-5074
-func flattenTree(tree *object.Tree) (map[string]blobEntry, error) {
+func flattenTree(st storer.EncodedObjectStorer, tree *object.Tree) (map[string]blobEntry, error) {
 	out := make(map[string]blobEntry)
 	walker := object.NewTreeWalker(tree, true, nil)
 	defer walker.Close()
@@ -224,6 +248,10 @@ func flattenTree(tree *object.Tree) (map[string]blobEntry, error) {
 			continue
 		}
 		out[name] = blobEntry{hash: entry.Hash, mode: entry.Mode}
+	}
+	// The walker ends with io.EOF at a directory it cannot load, too.
+	if err := gittree.Check(st, tree); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

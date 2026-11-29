@@ -47,6 +47,9 @@ func (ds *DiffStore) DiffCommits(_ context.Context, fromHash, toHash string) ([]
 		return nil, fmt.Errorf("get to tree: %w", err)
 	}
 
+	if err := ds.repo.checkTrees(fromTree, toTree); err != nil {
+		return nil, fmt.Errorf("compute diff: %w", err)
+	}
 	changes, err := fromTree.Diff(toTree)
 	if err != nil {
 		return nil, fmt.Errorf("compute diff: %w", err)
@@ -146,6 +149,9 @@ func (ds *DiffStore) diffCommit(ref, side string) (*object.Commit, error) {
 // patch encoder — the single renderer behind every mgit->git patch, so squash
 // and export cannot drift apart. A nil tree is the empty tree. Refs: MGIT-33
 func (ds *DiffStore) patchBetweenTrees(ctx context.Context, from, to *object.Tree) (string, error) {
+	if err := ds.repo.checkTrees(from, to); err != nil {
+		return "", fmt.Errorf("compute patch: %w", err)
+	}
 	changes, err := object.DiffTreeContext(ctx, from, to)
 	if err != nil {
 		return "", fmt.Errorf("compute patch: %w", err)
@@ -286,6 +292,9 @@ func (ds *DiffStore) DiffTrees(_ context.Context, fromHash, toHash string) ([]mo
 	to, err := ds.repo.repo.TreeObject(plumbing.NewHash(toHash))
 	if err != nil {
 		return nil, fmt.Errorf("read result tree: %w", err)
+	}
+	if err := ds.repo.checkTrees(from, to); err != nil {
+		return nil, err
 	}
 	changes, err := from.Diff(to)
 	if err != nil {

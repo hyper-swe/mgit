@@ -334,7 +334,7 @@ func (ws *WorktreeStore) materializeCommit(commitHash plumbing.Hash, currentHead
 	if err != nil {
 		return fmt.Errorf("load tree for %s: %w", commitHash, err)
 	}
-	target, err := flattenTree(tree)
+	target, err := flattenTree(ws.repo.repo.Storer, tree)
 	if err != nil {
 		return fmt.Errorf("flatten target tree: %w", err)
 	}
@@ -391,7 +391,7 @@ func (ws *WorktreeStore) MaterializeBranchTo(_ context.Context, branchName, dest
 	if err != nil {
 		return fmt.Errorf("materialize branch %s: load tree: %w", branchName, err)
 	}
-	target, err := flattenTree(tree)
+	target, err := flattenTree(ws.repo.repo.Storer, tree)
 	if err != nil {
 		return fmt.Errorf("materialize branch %s: %w", branchName, err)
 	}
