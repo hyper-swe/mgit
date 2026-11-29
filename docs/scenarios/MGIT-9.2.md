@@ -22,6 +22,12 @@ The store keeps small records beside its objects: the staging area, the apply jo
 
 The tests damage the staging record, or put a directory where a record or its temporary file belongs. They do not depend on file permissions. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2235 of 2472 statements covered (90.4%) at `9735e2d7` to 2251 (91.1%) with these tests. The 95% target is still open.
 
+## The file system refuses a read or a write
+
+A working file or directory can be unreadable, a directory can refuse new files or removals, and an untracked file can stand where a branch needs a directory. The operation that meets this must return an error. An unreadable staged file must not be committed as a deletion, a tree that cannot be listed must not be reported as clean, and a snapshot that could not read every file must not be recorded. Cases that check what is left afterwards expect the branch to be unmoved and the user's file to keep its contents. After a delivery, reading it back must report a delivered file that is gone, or a delivered directory that became a link or cannot be searched.
+
+The tests use permission bits, so they are skipped on Windows and when run as root. Further cases cover an unknown commit hash, paths outside the project, a link target that cannot be a path, and failures of the list of generated files. A checkout that fails part way may already have written other files; these tests do not claim otherwise. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2290 of 2497 statements covered (91.7%) at `8776af0e` to 2322 (93.0%) with these tests. The 95% target is still open.
+
 ## History is incomplete during a merge or a query
 
 A store can hold a commit whose tree is missing, or whose parent is missing. A merge or fast-forward that needs the missing object must report it and leave the branch and working files where they were. A question about history, such as ancestry, a common base, conflicting paths or the list of commits, must return an error. It must not answer "no" or return a partial list as though it were complete.
