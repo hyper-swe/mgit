@@ -15,6 +15,7 @@ type WorktreeReservation struct {
 	ID, Path, Task, Branch, Commit, Tree, Base, Stage, Identity, Manifest string
 }
 
+// PendingWorktree returns one reservation matching the path, task, or branch, or nil if none exists.
 func (s *Store) PendingWorktree(ctx context.Context, path, task, branch string) (*WorktreeReservation, error) {
 	var r WorktreeReservation
 	err := s.ReadTx(ctx, func(tx *sql.Tx) error {
@@ -29,6 +30,7 @@ func (s *Store) PendingWorktree(ctx context.Context, path, task, branch string) 
 	return &r, nil
 }
 
+// ReserveWorktree claims the path, task, and branch without creating an active binding.
 func (s *Store) ReserveWorktree(ctx context.Context, r WorktreeReservation) error {
 	return s.WriteTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO worktree_reservations(operation_id,path,task_id,branch_name,source_git_commit,source_git_tree,fork_base,stage_path,publication_identity,manifest) VALUES(?,?,?,?,?,?,?,?,?,?)`, r.ID, r.Path, r.Task, r.Branch, r.Commit, r.Tree, r.Base, r.Stage, r.Identity, r.Manifest)
@@ -51,6 +53,7 @@ func removeReservation(ctx context.Context, tx *sql.Tx, r WorktreeReservation) e
 	return nil
 }
 
+// CancelWorktree releases a matching reservation without modifying the filesystem.
 func (s *Store) CancelWorktree(ctx context.Context, r WorktreeReservation) error {
 	return s.WriteTx(ctx, func(tx *sql.Tx) error { return removeReservation(ctx, tx, r) })
 }

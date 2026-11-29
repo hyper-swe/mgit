@@ -23,7 +23,7 @@ import (
 // AddExact is opt-in; unlike Add it never resyncs from the live checkout or
 // attaches to an existing task branch.
 func (s *WorktreeService) AddExact(ctx context.Context, o model.WorktreeAddOptions, oid string) (wt *model.WorktreeInfo, err error) {
-	if err = o.Validate(); err != nil {
+	if err := o.Validate(); err != nil {
 		return nil, err
 	}
 	if o.Branch != "" || o.Base != "" || o.IncludeUncommitted {
@@ -88,10 +88,10 @@ func (s *WorktreeService) AddExact(ctx context.Context, o model.WorktreeAddOptio
 		if e = stageExact(stage, snap.Files); e != nil {
 			return fmt.Errorf("stage %s: %w", stage, e)
 		}
-		if e = s.worktree.WriteWorktreeMarkerWithBase(stage, branch, o.TaskID, base); e != nil {
+		if e := s.worktree.WriteWorktreeMarkerWithBase(stage, branch, o.TaskID, base); e != nil {
 			return e
 		}
-		if e = os.WriteFile(filepath.Join(stage, ".mgit", "publication"), []byte(r.ID), 0600); e != nil {
+		if e := os.WriteFile(filepath.Join(stage, ".mgit", "publication"), []byte(r.ID), 0600); e != nil {
 			return e
 		}
 		if r.Identity, e = publish.Identity(stage); e != nil {
@@ -100,7 +100,7 @@ func (s *WorktreeService) AddExact(ctx context.Context, o model.WorktreeAddOptio
 		if r.Manifest, e = publicationManifest(stage); e != nil {
 			return e
 		}
-		if e = s.indexStore.ReserveWorktree(ctx, r); e != nil {
+		if e := s.indexStore.ReserveWorktree(ctx, r); e != nil {
 			return e
 		}
 		wt, e = s.completeExact(ctx, r, o.AgentID)
