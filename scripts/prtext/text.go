@@ -42,6 +42,8 @@ func (v version) place() string {
 type lists struct {
 	terms map[string]bool
 	names map[string]bool
+	// ticketIDs matches the ids the name check skips; nil skips none.
+	ticketIDs *regexp.Regexp
 }
 
 // A hit is a version that carries a listed word. It holds the matched
@@ -260,7 +262,7 @@ func judge(vs []version, l lists, cutoff time.Time) []hit {
 		if d := anyListed(termCandidates(v.Text), l.terms); d != "" {
 			hits = append(hits, hit{version: v, Class: "term", Gating: gating, digest: d})
 		}
-		if d := anyListed(nameCandidates(v.Text), l.names); d != "" {
+		if d := anyListed(nameCandidates(maskTicketIDs(v.Text, l.ticketIDs)), l.names); d != "" {
 			hits = append(hits, hit{version: v, Class: "name", Gating: gating, digest: d})
 		}
 		if privateAddress(v.Text) {

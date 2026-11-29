@@ -13,6 +13,9 @@
 //     joined), so that repository's digests carry over unchanged;
 //   - names.sha256, matched only as whole tokens.
 //
+// The name check skips a ticket id whose prefix is in ticket-prefixes.txt
+// and whose number has at least one dot; the term check does not.
+//
 // A hit names the field, the revision and its time, never the word. Text
 // written at or after the cutoff gates (exit 1); earlier hits are reported
 // and never gate. What cannot be read is NOT CHECKED (exit 2), never clean.
@@ -22,7 +25,7 @@
 //	prtext -repo owner/name -pr N         check one pull request
 //	prtext -repo owner/name -all          report on every pull request; never gates
 //	prtext -board .mtix/tasks.json        report on every node of the board; never gates
-//	       [-terms F] [-names F] [-hits-out F]
+//	       [-terms F] [-names F] [-ticket-prefixes F] [-hits-out F]
 //
 // -hits-out appends each hit with its matched digest to a file, for the
 // maintainers' triage against their private word list; nothing else ever
@@ -47,7 +50,9 @@ import (
 const (
 	termsFile = "scripts/prtext/terms.sha256"
 	namesFile = "scripts/prtext/names.sha256"
-	maxPages  = 50
+	// ticketPrefixesFile names the ids the name check skips.
+	ticketPrefixesFile = "scripts/prtext/ticket-prefixes.txt"
+	maxPages           = 50
 )
 
 var digestRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -299,6 +304,7 @@ func loadLists(terms, names string) (lists, error) {
 // config is the command line.
 type config struct {
 	repo, terms, names, hitsOut, board string
+	ticketPrefixes                     string
 	pr, from, floor                    int
 	all                                bool
 }
@@ -312,6 +318,7 @@ func main() {
 	flag.IntVar(&c.floor, "floor", 2500, "with -all: stop when the shared API budget falls below this")
 	flag.StringVar(&c.terms, "terms", termsFile, "the terms digest list")
 	flag.StringVar(&c.names, "names", namesFile, "the names digest list")
+	flag.StringVar(&c.ticketPrefixes, "ticket-prefixes", ticketPrefixesFile, "the ticket-id prefixes the name check skips when the id has a dot")
 	flag.StringVar(&c.hitsOut, "hits-out", "", "append each hit with its matched digest to this file (triage only)")
 	flag.StringVar(&c.board, "board", "", "report on every node of this board file instead of pull requests")
 	flag.Parse()
@@ -332,6 +339,10 @@ func run(c config) int {
 	}
 	l, err := loadLists(c.terms, c.names)
 	if err != nil {
+		fmt.Printf("prtext: NOT CHECKED — %v\n", err)
+		return 2
+	}
+	if l.ticketIDs, err = loadTicketIDs(c.ticketPrefixes); err != nil {
 		fmt.Printf("prtext: NOT CHECKED — %v\n", err)
 		return 2
 	}
