@@ -140,6 +140,7 @@ func TestProjectStructure_NoExtraDirectories(t *testing.T) {
 		"policy":  true, // host-only sandbox policy store (FR-17.13, MGIT-11.3.4)
 		"publish": true, // exclusive directory publication
 		"gitref":  true, // read-only project-.git reader for auto-housekeeping (ADR-008, MGIT-35)
+		"gittree": true, // shared check that every directory of a recorded tree can be read (HSWE-49)
 	}
 
 	storeEntries, err := os.ReadDir(filepath.Join(root, "internal", "store"))

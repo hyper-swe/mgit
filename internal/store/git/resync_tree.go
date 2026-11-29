@@ -73,7 +73,7 @@ func (cs *CommitStore) buildResyncTree() (plumbing.Hash, error) {
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
-	entries, err := flattenTree(tree)
+	entries, err := flattenTree(cs.repo.repo.Storer, tree)
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}

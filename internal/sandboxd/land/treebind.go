@@ -11,6 +11,7 @@ import (
 	"github.com/go-git/go-git/v5/storage/memory"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
 
 // emptyTreeHash is git's canonical empty tree object id; a commit with no
@@ -130,6 +131,11 @@ func landedFileSet(st *memory.Storage, treeHash string) (map[string]string, erro
 			continue
 		}
 		files[name] = entry.Hash.String()
+	}
+	// The walker ends with io.EOF at a directory it cannot load, too: refuse
+	// rather than judge part of the landed tree. Refs: HSWE-49
+	if err := gittree.Check(st, tree); err != nil {
+		return nil, fmt.Errorf("%w: walk landed tree: %w", model.ErrLandVerificationFailed, err)
 	}
 	return files, nil
 }

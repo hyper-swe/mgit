@@ -262,6 +262,11 @@ func (ss *SnapshotStore) Materialize(ctx context.Context, snapshotID, dest strin
 	if err != nil {
 		return 0, fmt.Errorf("snapshot restore: read tree: %w", err)
 	}
+	// Before the first write: a partial file list would restore part of the
+	// snapshot and report success. Refs: HSWE-49
+	if err := ss.repo.checkTrees(tree); err != nil {
+		return 0, fmt.Errorf("snapshot restore: read tree: %w", err)
+	}
 	written := 0
 	err = tree.Files().ForEach(func(f *object.File) error {
 		if werr := writeSnapshotFile(dest, f); werr != nil {

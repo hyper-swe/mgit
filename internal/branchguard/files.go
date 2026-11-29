@@ -7,6 +7,9 @@ import (
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/storer"
+
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
 
 // diffOptions pins the tree diff to the cheap, deterministic form. Rename
@@ -18,11 +21,11 @@ var diffOptions = &object.DiffTreeOptions{DetectRenames: false}
 // parent. Those paths ARE the out-of-scope set: they appear in the branch's
 // diff, and in its pull request, without any commit of the author's having put
 // them there. Refs: MGIT-142
-func changedFiles(commits map[plumbing.Hash]*object.Commit) ([]string, error) {
+func changedFiles(st storer.EncodedObjectStorer, commits map[plumbing.Hash]*object.Commit) ([]string, error) {
 	ctx := context.Background()
 	paths := map[string]struct{}{}
 	for _, c := range commits {
-		if err := commitFiles(ctx, c, paths); err != nil {
+		if err := commitFiles(ctx, st, c, paths); err != nil {
 			return nil, err
 		}
 	}
@@ -31,9 +34,14 @@ func changedFiles(commits map[plumbing.Hash]*object.Commit) ([]string, error) {
 
 // commitFiles is every path one commit changes relative to its first parent,
 // or its whole tree when it is a root commit. Refs: MGIT-142
-func commitFiles(ctx context.Context, c *object.Commit, into map[string]struct{}) error {
+func commitFiles(ctx context.Context, st storer.EncodedObjectStorer, c *object.Commit, into map[string]struct{}) error {
 	tree, err := c.Tree()
 	if err != nil {
+		return fmt.Errorf("read tree of %s: %w", c.Hash.String(), err)
+	}
+	// Both the file list and the tree diff below stop silently at a directory
+	// that cannot be read. Refs: HSWE-49
+	if err := gittree.Check(st, tree); err != nil {
 		return fmt.Errorf("read tree of %s: %w", c.Hash.String(), err)
 	}
 	if c.NumParents() == 0 {
@@ -48,6 +56,9 @@ func commitFiles(ctx context.Context, c *object.Commit, into map[string]struct{}
 	}
 	parentTree, err := parent.Tree()
 	if err != nil {
+		return fmt.Errorf("read tree of %s: %w", parent.Hash.String(), err)
+	}
+	if err := gittree.Check(st, parentTree); err != nil {
 		return fmt.Errorf("read tree of %s: %w", parent.Hash.String(), err)
 	}
 	changes, err := object.DiffTreeWithOptions(ctx, parentTree, tree, diffOptions)

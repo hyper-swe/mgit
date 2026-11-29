@@ -2,7 +2,9 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -10,6 +12,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
 
 // TreeEntry represents a file entry in a git tree.
@@ -109,14 +112,20 @@ func (ts *TreeStore) TraverseTree(_ context.Context, hash string) ([]TreeEntry, 
 
 	for {
 		name, entry, walkErr := walker.Next()
-		if walkErr != nil {
+		if errors.Is(walkErr, io.EOF) {
 			break
+		}
+		if walkErr != nil {
+			return nil, fmt.Errorf("walk tree %s: %w", hash, walkErr)
 		}
 		entries = append(entries, TreeEntry{
 			Path: name,
 			Mode: entry.Mode.String(),
 			Hash: entry.Hash.String(),
 		})
+	}
+	if err := gittree.Check(ts.repo.repo.Storer, tree); err != nil {
+		return nil, fmt.Errorf("walk tree %s: %w", hash, err)
 	}
 
 	return entries, nil

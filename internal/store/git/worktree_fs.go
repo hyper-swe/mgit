@@ -67,7 +67,7 @@ func (r *Repository) headFiles() (map[string]blobEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get HEAD tree: %w", err)
 	}
-	return flattenTree(tree)
+	return flattenTree(r.repo.Storer, tree)
 }
 
 // workingFileContent reads a single project file by its project-relative path
