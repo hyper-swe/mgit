@@ -89,7 +89,7 @@ func TestDamagedHistory_MergesFailAndMoveNothing(t *testing.T) {
 			run: func(h damagedHistory, branch string) error {
 				return NewMergeStore(h.repo).FastForward(ctx, branch, h.treeless.String())
 			},
-			want: func(damagedHistory) string { return "fast-forward:" },
+			want: func(h damagedHistory) string { return "fast-forward: load tree for " + h.treeless.String() },
 		},
 		{
 			name: "fast-forward from a tip without a tree",
@@ -97,7 +97,7 @@ func TestDamagedHistory_MergesFailAndMoveNothing(t *testing.T) {
 			run: func(h damagedHistory, branch string) error {
 				return NewMergeStore(h.repo).FastForward(ctx, branch, h.good.String())
 			},
-			want: func(damagedHistory) string { return "fast-forward:" },
+			want: func(damagedHistory) string { return "fast-forward: get HEAD tree" },
 		},
 	}
 	for _, tc := range cases {
