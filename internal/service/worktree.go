@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/model"
@@ -124,6 +125,18 @@ func (s *WorktreeService) claim(ctx context.Context, opts model.WorktreeAddOptio
 		// Resolve+pin the fork-base so a later base resync cannot shift it. A
 		// NEW task forks from git's committed tree unless the caller opts into
 		// capturing uncommitted state (MGIT-283, ADR-008 §2 as amended).
+		if path, err := filepath.Abs(opts.Path); err == nil {
+			if parent, e := filepath.EvalSymlinks(filepath.Dir(path)); e == nil {
+				path = filepath.Join(parent, filepath.Base(path))
+			}
+			reservation, e := s.indexStore.PendingWorktree(ctx, path, opts.TaskID, branchName)
+			if e != nil {
+				return e
+			}
+			if reservation != nil {
+				return fmt.Errorf("worktree publication pending for task %s", reservation.Task)
+			}
+		}
 		var report forkReport
 		forkBase, err := s.resolveForkBase(ctx, opts, branchName, &report)
 		if err != nil {
