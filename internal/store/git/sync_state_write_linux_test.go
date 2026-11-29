@@ -1,6 +1,7 @@
 package git
 
 import (
+	"flag"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -45,6 +46,11 @@ func TestWriteSyncStatePreservesPublishedStateAfterShortWrite(t *testing.T) {
 	bin, err := os.Executable()
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), bin, "-test.run=^TestWriteSyncStatePreservesPublishedStateAfterShortWrite$") //nolint:gosec // fixed test in the current test executable
+	// The helper is the same instrumented test binary. Share the parent's
+	// counter directory so its short-write and cleanup paths reach the profile.
+	if dir := flag.Lookup("test.gocoverdir"); dir != nil && dir.Value.String() != "" {
+		cmd.Args = append(cmd.Args, "-test.gocoverdir="+dir.Value.String())
+	}
 	cmd.Env = append(os.Environ(), childRoot+"="+repo.Root())
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", output)
