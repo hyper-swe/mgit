@@ -49,7 +49,35 @@ func ticketIDPattern(prefixes []string) *regexp.Regexp {
 	return regexp.MustCompile(`(?:` + strings.Join(prefixes, "|") + `)-[0-9]+(?:\.[0-9]+)+`)
 }
 
-// maskTicketIDs returns lower-case text for the name check.
-func maskTicketIDs(text string, _ *regexp.Regexp) string {
-	return strings.ToLower(text)
+// maskTicketIDs returns text in lower case with every whole ticket id
+// replaced by a space, for the name check. An id that is part of a longer
+// token, glued to a letter or digit directly or across a hyphen or an
+// underscore, is left as it is and read like any other text.
+func maskTicketIDs(text string, ids *regexp.Regexp) string {
+	lower := strings.ToLower(text)
+	if ids == nil {
+		return lower
+	}
+	var out strings.Builder
+	last := 0
+	for _, loc := range ids.FindAllStringIndex(lower, -1) {
+		if runsOn(lower, loc[0]-1, -1) || runsOn(lower, loc[1], 1) {
+			continue
+		}
+		out.WriteString(lower[last:loc[0]])
+		out.WriteByte(' ')
+		last = loc[1]
+	}
+	out.WriteString(lower[last:])
+	return out.String()
+}
+
+// runsOn reports whether the token continues at text[i], looking in the
+// direction step: a letter or digit there, or a hyphen or underscore with a
+// letter or digit beyond it.
+func runsOn(text string, i, step int) bool {
+	if i >= 0 && i < len(text) && (text[i] == '-' || text[i] == '_') {
+		i += step
+	}
+	return i >= 0 && i < len(text) && isAlnum(text[i])
 }
