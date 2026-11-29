@@ -21,3 +21,9 @@ The tests build both states by adding references and objects, without deleting s
 The store keeps small records beside its objects: the staging area, the apply journal, the bound task, the list of generated files, and the records in a linked worktree. If the staging record is damaged, an operation that needs it must say so and leave the record as it was, so a staged selection is not silently replaced. If a record cannot be written or cleared, the caller must be told. Where an earlier journal, task or list exists, it must still read back.
 
 The tests damage the staging record, or put a directory where a record or its temporary file belongs. They do not depend on file permissions. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2235 of 2472 statements covered (90.4%) at `9735e2d7` to 2251 (91.1%) with these tests. The 95% target is still open.
+
+## History is incomplete during a merge or a query
+
+A store can hold a commit whose tree is missing, or whose parent is missing. A merge or fast-forward that needs the missing object must report it and leave the branch and working files where they were. A question about history, such as ancestry, a common base, conflicting paths or the list of commits, must return an error. It must not answer "no" or return a partial list as though it were complete.
+
+The tests build these states by adding commit objects, without deleting store files. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2251 of 2472 statements covered (91.1%) at `a7fd386e` to 2263 (91.5%) with these tests. The 95% target is still open.
