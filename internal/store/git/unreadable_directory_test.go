@@ -172,6 +172,15 @@ func TestUnreadableDirectory_ReadersReportIt(t *testing.T) {
 			_, err := NewMergeStore(r.repo).ConflictingPaths(ctx, good, damaged, good)
 			return err
 		}},
+		// the scan reads three commits, and each one is pinned by its own case. Refs: MGIT-347
+		{"conflicting paths, base side", func() error {
+			_, err := NewMergeStore(r.repo).ConflictingPaths(ctx, damaged, good, good)
+			return err
+		}},
+		{"conflicting paths, right side", func() error {
+			_, err := NewMergeStore(r.repo).ConflictingPaths(ctx, good, good, damaged)
+			return err
+		}},
 		{"list a tree", func() error {
 			_, err := NewTreeStore(r.repo).TraverseTree(ctx, r.damagedTree.String())
 			return err
