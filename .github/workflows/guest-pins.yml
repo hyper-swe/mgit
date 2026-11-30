@@ -1,0 +1,36 @@
+# The glibc guest base takes git and make from pinned .deb files. A pin goes
+# stale when the Debian security archive publishes a newer version, which changes
+# nothing in this repository, so no pull request would ever notice. This run
+# reads the current, signed bookworm-security index once a day.
+#
+# A red run means one of two things, and the log says which: a lock is STALE (the
+# packages are named; re-pin as scripts/sandbox-image/README.md describes), or
+# something was NOT CHECKED. A check that could not run is never green.
+# Refs: FEAT-6.104.1
+name: guest pins
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stale:
+    name: Guest .deb locks against bookworm-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The keyring that anchors the signature check comes out of the image
+      # pinned by digest, not from the runner.
+      - name: Archive keyring from the pinned guest base image
+        run: bash scripts/sandbox-image/guest-base-files.sh amd64 "$RUNNER_TEMP/guest-base"
+
+      - name: Stale-pin check, both architectures
+        run: bash scripts/sandbox-image/guest-debs-stale.sh --keyring "$RUNNER_TEMP/guest-base/keyring-amd64.gpg"
