@@ -106,7 +106,14 @@ type Guest struct {
 	uid, gid int
 	mgr      model.SandboxManager
 	egress   EgressControl
+	// ptraceScope is what the seal step stated, before the reviewer started.
+	ptraceScope string
 }
+
+// PtraceScope is the guest kernel's yama ptrace_scope as the seal step stated
+// it: "0" to "3", or "unknown". It is recorded, not enforced: the launcher's
+// own protection does not depend on it. Refs: FEAT-3.347.1.2
+func (g *Guest) PtraceScope() string { return g.ptraceScope }
 
 func refuse(code, detail string) *reviewprep.Error {
 	return &reviewprep.Error{Schema: reviewprep.ErrorSchema, Code: code, Phase: "prepare", Detail: detail}
@@ -180,6 +187,7 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 		}
 		return nil, refuse(reviewprep.CodePolicyUnenforcable, detail)
 	}
+	g.ptraceScope = reviewlaunch.ParsePtraceScope(seal.Stdout)
 	return g, nil
 }
 

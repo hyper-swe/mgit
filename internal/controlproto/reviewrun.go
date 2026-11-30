@@ -56,6 +56,9 @@ type ReviewResult struct {
 	Stdout    []byte `json:"stdout"` // base64 on the wire
 	Stderr    []byte `json:"stderr"`
 	ElapsedMS int64  `json:"elapsed_ms"`
+	// GuestPtraceScope is the guest kernel's yama ptrace_scope ("0" to "3", or
+	// "unknown"), stated in the guest before the reviewer started.
+	GuestPtraceScope string `json:"guest_ptrace_scope"`
 }
 
 var reviewLeasePattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
