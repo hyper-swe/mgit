@@ -765,9 +765,9 @@ off, and a worktree under `/home` on the host:
 | 4096 MB | 1971 MB | 1971 MB |
 
 During one long Go test run in the 2048 MB guest, sampled every 10 seconds,
-the lowest figures were 590 MB on `/home` and 850 MB on `/tmp`. That run
-passed a 512 MB free-space requirement throughout. A larger build cache or
-larger temporary files need more room. Ask for it at launch:
+the lowest figures were 590 MB on `/home` and 850 MB on `/tmp`. Free space
+stayed above 512 MB in every sample. A larger build cache or larger temporary
+files need more room. Ask for it at launch:
 
 ```
 mgit sandbox launch --task-id X-1 --worktree <dir> --memory-mb 4096
