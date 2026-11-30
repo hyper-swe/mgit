@@ -99,6 +99,10 @@ expect 3 "NOT CHECKED" "a failed fetch is NOT CHECKED"
 reset_good; printf '# nothing pinned\n' > "$W/locks/guest-debs-amd64.lock"; run
 expect 3 "amd64: NOT CHECKED" "a lock that pins nothing is NOT CHECKED"
 
+# the comparison itself fails (a lock line with no version): the index verified, but nothing was compared
+reset_good; printf 'libssl3\n' > "$W/locks/guest-debs-arm64.lock"; run
+expect 3 "arm64: NOT CHECKED: the comparison did not run" "a comparison that fails is NOT CHECKED, never not stale"
+
 # a stale architecture is not hidden by another that could not be checked
 reset_good; index amd64 3.0.21-1~deb12u1; release "$LATER"; printf '# nothing pinned\n' > "$W/locks/guest-debs-arm64.lock"; run
 expect 1 "amd64: STALE" "stale wins over NOT CHECKED in the exit status"
