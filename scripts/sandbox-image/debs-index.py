@@ -11,6 +11,7 @@
       --arch A --out LOCK
 """
 import argparse
+import email.utils
 import hashlib
 import importlib.util
 import os
@@ -38,12 +39,32 @@ def signed_text(raw):
     return [l[2:] if l.startswith("- ") else l for l in body]  # undo dash-escaping
 
 
-def verify(inrelease, path, file, suite=None):
+def expired(body, at):
+    """Why the signed text is not current at epoch second at, or None. A signature alone stays good for
+    ever, so a replayed old Release is told apart only by its Valid-Until."""
+    until = [l.split(":", 1)[1].strip() for l in body if l.startswith("Valid-Until:")]
+    if len(until) != 1:
+        return "the Release does not carry exactly one Valid-Until"
+    try:
+        end = email.utils.parsedate_to_datetime(until[0]).timestamp()
+    except (TypeError, ValueError):
+        return f"the Release's Valid-Until cannot be read: {until[0]}"
+    if end < at:
+        return f"the Release expired: Valid-Until {until[0]}"
+    return None
+
+
+def verify(inrelease, path, file, suite=None, valid_at=None):
     """inrelease is the raw clearsigned file the signature check passed; only its signed text is read."""
     body = signed_text(inrelease)
     if body is None:
         print("the InRelease is not exactly one signed block", file=sys.stderr)
         return 1
+    if valid_at is not None:
+        why = expired(body, valid_at)
+        if why:
+            print(why, file=sys.stderr)
+            return 1
     if suite is not None:
         names = {l.split(":", 1)[1].strip() for l in body if l.startswith(("Suite:", "Codename:"))}
         if suite not in names:
@@ -119,7 +140,8 @@ def main():
     v.add_argument("--path", required=True)
     v.add_argument("--file", required=True)
     v.add_argument("--suite")
-    m = sub.add_parser("merge")
+    v.add_argument("--valid-at", type=int, help="epoch seconds; refuse a Release past its Valid-Until")
+    m =sub.add_parser("merge")
     m.add_argument("--main", required=True)
     m.add_argument("--security", required=True)
     m.add_argument("--out", required=True)
@@ -132,7 +154,7 @@ def main():
     l.add_argument("--out", required=True)
     a = ap.parse_args()
     if a.cmd == "verify":
-        return verify(a.inrelease, a.path, a.file, a.suite)
+        return verify(a.inrelease, a.path, a.file, a.suite, a.valid_at)
     if a.cmd == "merge":
         return merge(a.main, a.security, a.out)
     return lock(a.jsonl, a.base_url, a.main_snapshot, a.security_snapshot, a.arch, a.out)
