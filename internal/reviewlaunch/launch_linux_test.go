@@ -31,12 +31,18 @@ func TestMain(m *testing.M) {
 		probe(os.Args[2], os.Args[3:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--supervise" {
+		os.Exit(superviseForProbe(os.Args[2], os.Args[3]))
+	}
 	os.Exit(m.Run())
 }
 
 //nolint:gosec // the probe deliberately attempts the writes and launches the profile must refuse
 func probe(mode string, extra []string) {
 	switch mode {
+	case "wait":
+		fmt.Println("ready")
+		_, _ = io.Copy(io.Discard, os.Stdin)
 	case "ok":
 		fmt.Println("hello from the mapped entrypoint")
 	case "status":
