@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/hyper-swe/mgit/internal/reviewlaunch"
 )
 
 // reviewSeal hands the lease to the reviewer's group without handing the
@@ -23,6 +25,16 @@ import (
 // It runs as root, before the reviewer starts. Refs: FEAT-3.347.1, MGIT-333
 func reviewSeal(args []string, stderr io.Writer) int {
 	return reviewSealWith(args, stderr, os.Chown, ownedByRootWithGroup)
+}
+
+// sealAndReport states the guest's ptrace_scope after a seal that took, on an
+// output the reviewer, which has not been started yet, never writes to. It
+// returns the seal's own exit status. Refs: FEAT-3.347.1.2
+func sealAndReport(code int, stdout io.Writer, scope func() string) int {
+	if code == 0 {
+		_, _ = io.WriteString(stdout, reviewlaunch.PtraceScopeLine(scope()))
+	}
+	return code
 }
 
 // reviewSealWith is reviewSeal with the ownership change and the on-disk owner

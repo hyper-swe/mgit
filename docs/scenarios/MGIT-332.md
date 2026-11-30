@@ -18,7 +18,7 @@
    "operation not permitted". The program sees an empty environment.
 7. The launcher process, which judges the one allowed exec, makes itself non-dumpable before it starts the
    program, so a same-user program cannot reach its memory or descriptors through `/proc`. The guest's
-   `ptrace_scope` is readable (`YamaScope`) so a receipt can record it.
+   `ptrace_scope` is stated in the run result (see `FEAT-3.347.1.2.md`).
 8. The profile also refuses file changes: every call that creates, changes or removes a file, directory, link,
    attribute or mount fails with "operation not permitted", an open for writing, creating, truncating or
    appending fails the same way (read-only opens work), and the calls that would route around that (a rewritten

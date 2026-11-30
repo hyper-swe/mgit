@@ -26,7 +26,7 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "review-seal" {
-		os.Exit(reviewSeal(os.Args[2:], os.Stderr))
+		os.Exit(sealAndReport(reviewSeal(os.Args[2:], os.Stderr), os.Stdout, reviewlaunch.YamaScope))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "review-exec" {
 		os.Exit(reviewExec(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

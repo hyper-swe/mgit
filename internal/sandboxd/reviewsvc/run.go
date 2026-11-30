@@ -180,6 +180,7 @@ func (s *Service) RunReview(ctx context.Context, a controlproto.ReviewRunArgs) (
 	out, err := json.Marshal(controlproto.ReviewResult{
 		Schema: controlproto.ReviewResultSchema, Lease: a.Lease, ExitCode: res.ExitCode,
 		Stdout: res.Stdout, Stderr: res.Stderr, ElapsedMS: elapsed.Milliseconds(),
+		GuestPtraceScope: g.PtraceScope(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("reviewsvc: encode result: %w", err)

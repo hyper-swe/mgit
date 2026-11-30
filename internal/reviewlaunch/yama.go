@@ -19,3 +19,21 @@ func YamaScope() string {
 	}
 	return "unknown"
 }
+
+// ptraceScopeKey starts the line a guest states its ptrace_scope with.
+const ptraceScopeKey = "ptrace_scope="
+
+// PtraceScopeLine is the one line a guest states its ptrace_scope with.
+func PtraceScopeLine(scope string) string { return ptraceScopeKey + scope + "\n" }
+
+// ParsePtraceScope reads that line back on the host. It accepts one of the
+// kernel's four values in exactly that form; anything else, including no
+// output at all, is "unknown".
+func ParsePtraceScope(out []byte) string {
+	for _, v := range []string{"0", "1", "2", "3"} {
+		if string(out) == PtraceScopeLine(v) {
+			return v
+		}
+	}
+	return "unknown"
+}

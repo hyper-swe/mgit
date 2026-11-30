@@ -100,6 +100,9 @@ func TestE2E_ReviewRun_ThroughTheRunService(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &res))
 	assert.Equal(t, 0, res.ExitCode, string(res.Stderr))
 	assert.Equal(t, "review-ok\n", string(res.Stdout))
+	// The value a real guest stated, before its reviewer started.
+	assert.Contains(t, []string{"0", "1", "2", "3", "unknown"}, res.GuestPtraceScope)
+	t.Logf("guest ptrace_scope: %s", res.GuestPtraceScope)
 	_, err = svc.RunReview(ctx, a)
 	assert.Equal(t, reviewprep.CodeNonceReplayed, envelope(err).Code)
 
