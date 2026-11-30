@@ -749,6 +749,33 @@ This history is the guest's own; it starts at the delivered files and is
 not the host repository's. Commands that read a specific commit from the
 host's history cannot work in the guest.
 
+## Free space in the guest
+
+On libkrun, what a command writes to `/tmp` or to its home directory (where
+build caches usually live) is held in guest memory. The space each of those
+reports grows with `--memory-mb`. The worktree is shared from the host and is
+not part of these figures.
+
+Measured with mgit 0.8.1 on Linux (libkrun), with a Go base image, networking
+off, and a worktree under `/home` on the host:
+
+| Guest memory | Free on `/tmp`, fresh guest | Free on `/home`, fresh guest |
+|---|---|---|
+| 2048 MB (the default policy) | 1014 MB | 1014 MB |
+| 4096 MB | 1971 MB | 1971 MB |
+
+During one long Go test run in the 2048 MB guest, sampled every 10 seconds,
+the lowest figures were 590 MB on `/home` and 850 MB on `/tmp`. Free space
+stayed above 512 MB in every sample. A larger build cache or larger temporary
+files need more room. Ask for it at launch:
+
+```
+mgit sandbox launch --task-id X-1 --worktree <dir> --memory-mb 4096
+```
+
+`mgit work` takes the same flag. The host policy's `max_memory_mb` bounds what
+a launch may ask for. Firecracker and vzf were not measured.
+
 ## Trust model
 
 Whichever shape you provision, it is pinned by content digest and Ed25519
