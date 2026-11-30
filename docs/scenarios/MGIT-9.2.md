@@ -39,3 +39,13 @@ The tests build these states by adding commit objects, without deleting store fi
 A recorded tree can name a path outside the working tree, or inside the store's own directory. Checkout, fast-forward and materializing a branch must refuse the whole tree: no file is written and the branch stays. If a file's contents are not in the store, whatever has to read them reports it. A request that cannot be honored, such as one made while HEAD names a branch that does not exist, or a change set that deletes an absent file, is refused with the reason. Cleaning removes untracked files and keeps an edited tracked file.
 
 The tests build these states by adding objects and references. Each unsafe tree also holds many good files, because files are written in no fixed order. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2263 of 2472 statements covered (91.5%) to 2281 (92.3%) with these tests. The 95% target is still open.
+
+## The store refuses one step, or a file in it cannot be used
+
+A store can accept the files and folders of a change and then refuse the commit, or accept the commit and refuse the reference that would publish it. In the cases tested, the operation must report the refusal, and a refused save or reference change must leave every reference, HEAD included, as it was. The one exception tested is the first commit of a new store: HEAD is its last step, so `main` is already in place when HEAD is refused. A failure while opening, writing or closing a file's contents names the step that failed. History or a list of references that cannot be read is an error, not an empty result.
+
+A file or folder in the store that exists but cannot be used is also an error. An unreadable objects folder is not counted as zero, an unreadable bound task is not read as no task, and an unreadable working file or folder is not left out of a comparison or a fingerprint.
+
+Three further cases check the order of path checks. One bad path in a list of changes stops every change in it, including those listed before it. A missing file and a changed file are both conflicts and each says which it is. A delivered target path inside the store's directory is refused as a bad path, not reported as a host file to move out of the way.
+
+The tests refuse steps with a stand-in store that passes everything else through, and use permission bits for unreadable files, so those cases are skipped on Windows and when run as root. This is a coverage change with no production behavior change. On Linux, the Git store package profile went from 2339 of 2497 statements covered (93.7%) at `aec4d8ee` to 2381 (95.4%) with these tests.
