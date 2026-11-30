@@ -88,6 +88,7 @@ func TestCeilingManager_ForwardsEveryExtensionTheServiceAsksFor(t *testing.T) {
 		"WorktreeSyncer":        reflect.TypeOf((*model.WorktreeSyncer)(nil)).Elem(),
 		"NetworkModeEnforcer":   reflect.TypeOf((*model.NetworkModeEnforcer)(nil)).Elem(),
 		"WorktreeLayoutChecker": reflect.TypeOf((*model.WorktreeLayoutChecker)(nil)).Elem(),
+		"BootImageChecker":      reflect.TypeOf((*model.BootImageChecker)(nil)).Elem(),
 	}
 	files, err := filepath.Glob(filepath.Join("..", "service", "*.go"))
 	require.NoError(t, err)

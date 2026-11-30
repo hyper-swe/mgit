@@ -319,11 +319,17 @@ const layoutRemedy = "a guest would reach this repository's own store through th
 
 // backendRefuses asks the backend, at the operator's boundary, the questions
 // its boot would otherwise answer minutes later: a network mode it cannot
-// ENFORCE (MGIT-111), and a worktree through which the guest would reach the
-// shared store (MGIT-222). Each answer is the backend's own reason, from the
-// same function its boot uses, so registration and launch cannot disagree.
-// Refs: MGIT-111, MGIT-222, SEC-03, SEC-04
+// ENFORCE (MGIT-111), a worktree through which the guest would reach the
+// shared store (MGIT-222), and a guest base it cannot boot (FEAT-3.347.12).
+// Each answer is the backend's own reason, from the same function its boot
+// uses, so registration and launch cannot disagree.
+// Refs: MGIT-111, MGIT-222, FEAT-3.347.12, SEC-03, SEC-04
 func (s *SandboxService) backendRefuses(opts model.SandboxLaunchOptions) error {
+	if checker, ok := s.manager.(model.BootImageChecker); ok {
+		if err := checker.CheckBootImage(opts.ImageRef); err != nil {
+			return fmt.Errorf("sandbox register: %w", err)
+		}
+	}
 	if enforcer, ok := s.manager.(model.NetworkModeEnforcer); ok {
 		if err := enforcer.SupportsNetworkMode(opts.Network.Mode); err != nil {
 			return fmt.Errorf("sandbox register: %w", err)
