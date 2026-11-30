@@ -43,6 +43,17 @@ func checkBootShape(backend, imageRef string, images ImagePaths) error {
 	return nil
 }
 
+// CheckBootImage satisfies model.BootImageChecker: registration's question is
+// Launch's own check on the image Launch would resolve. An image that cannot
+// be resolved is left to the launch, which reports why. Refs: FEAT-3.347.12
+func (m *Manager) CheckBootImage(imageRef string) error {
+	images, err := m.cfg.Resolve(imageRef)
+	if err != nil {
+		return nil //nolint:nilerr // cannot tell: the launch reports the unresolved image
+	}
+	return checkBootShape(m.cfg.Backend, imageRef, images)
+}
+
 // backendName names a backend the way a reader knows it.
 func backendName(backend string) string {
 	switch backend {
