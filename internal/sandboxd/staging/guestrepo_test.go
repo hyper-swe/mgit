@@ -317,6 +317,25 @@ func TestATrackedFileMissingFromTheWorktreeStaysOutOfTheBaseCommit(t *testing.T)
 	assert.ElementsMatch(t, []string{".gitignore", "keep.txt"}, baseFiles(t, stage))
 }
 
+// A directory is walked because it holds a tracked file. A file the worktree
+// now has under that directory's name is not itself tracked, so the ignore
+// rules still apply to it. Refs: FEAT-6.114.5
+func TestAnIgnoredFileNamedAsATrackedDirectoryStaysOutOfTheBaseCommit(t *testing.T) {
+	files := map[string]string{
+		".gitignore": "out\nsub/gen\n", "out/kept.bin": "k\n", "sub/gen/kept.bin": "k\n",
+	}
+	wt := t.TempDir()
+	writeFiles(t, wt, map[string]string{
+		".gitignore": files[".gitignore"], "out": "now a file\n", "sub/gen": "now a file\n",
+	})
+	priv := privateStoreTracking(t, files, []string{".gitignore", "out/kept.bin", "sub/gen/kept.bin"})
+
+	stage := filepath.Join(t.TempDir(), "stage")
+	require.NoError(t, BuildForGuest(wt, priv, stage, true))
+
+	assert.ElementsMatch(t, []string{".gitignore"}, baseFiles(t, stage))
+}
+
 // A base commit that cannot be read stops the launch; it never yields a guest
 // base that silently leaves tracked files out. Refs: FEAT-6.114.5
 func TestAnUnreadableTaskBaseStopsTheGuestRepo(t *testing.T) {
