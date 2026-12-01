@@ -70,7 +70,8 @@ func TestRealProcessBudget_AKillSaysTheHarnessDidIt(t *testing.T) {
 // A process that fails by itself, within its budget, is reported as before.
 func TestRealProcessBudget_AFailureWithinTheBudgetIsNotBlamedOnIt(t *testing.T) {
 	for helper, report := range runSleeper(t, "fail") {
-		assert.NotContains(t, report, "budget", helper)
+		// the child prints this file's name, so look for the message itself
+		assert.NotContains(t, report, "test budget of", helper)
 	}
 }
 
