@@ -203,6 +203,7 @@ func TestPull_ExtractsLayersIntoATree(t *testing.T) {
 }
 
 func TestPull_VerifiesEveryBlobDigest(t *testing.T) {
+	quickRetries(t) // a wrong layer is tried again before it is refused
 	reg, srv, ref, layerDigest := singleImageWithLayer(t, map[string]string{"bin/sh": "#!/bin/sh"})
 	defer srv.Close()
 
