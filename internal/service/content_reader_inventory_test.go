@@ -47,6 +47,8 @@ var contentReaderClasses = map[string]string{
 	"internal/service/cherrypick.go:CherryPick":                         "apply",
 	"internal/service/commit.go:CreateCommit":                           "raw:position",
 	"internal/service/commit.go:GetCommit":                              "raw:forensic-wrapper",
+	"internal/service/commit.go:GetLabeledTaskCommits":                  "labeled",
+	"internal/service/verify.go:DeliveryNote":                           "labeled",
 	"internal/service/commit.go:GetTaskCommits":                         "raw:audit-wrapper",
 	"internal/service/commit.go:RequireContentSource":                   "apply",
 	"internal/service/diff.go:DiffCommits":                              "content",

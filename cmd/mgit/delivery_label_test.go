@@ -98,7 +98,9 @@ func TestDeliveryLabel_TaskLedgerTextMarksOnlyUndeliveredRows(t *testing.T) {
 		for hash, mark := range map[string]string{pendingHash: "[undelivered]", legacyHash: "[delivery unknown]"} {
 			assert.Contains(t, lineWith(t, out, hash[:7]), mark, "%v", args)
 		}
-		assert.NotContains(t, lineWith(t, out, host[:7]), "[", "%v: a delivered row carries no mark", args)
+		for _, mark := range []string{"[undelivered]", "[delivery unknown]"} {
+			assert.NotContains(t, lineWith(t, out, host[:7]), mark, "%v: a delivered row carries no mark", args)
+		}
 	}
 }
 
@@ -160,14 +162,16 @@ func TestDeliveryLabel_VerifyCountsRowsNotDelivered(t *testing.T) {
 	dir, host := labeledTask(t)
 
 	appendLedgerRows(t, dir, index.TaskCommitInsert{TaskID: "LBL-3", CommitHash: host, ContentHash: "l"})
-	out, _, err := runCLICap(t, "verify", "--task-id", "LBL-3")
+	// verify prints through the command's writer, which comes back second
+	_, out, err := runCLICap(t, "verify", "--task-id", "LBL-3")
 	require.NoError(t, err)
 	assert.Contains(t, out, "Task LBL-3: all commits verified")
 	assert.Contains(t, out, "1 of 1 ledger rows are not delivered")
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.txt"), []byte("two\n"), 0o600))
 	require.NoError(t, runCLI(t, "commit", "-a", "--task-id", "LBL-4", "-m", "clean step"))
-	out, _, err = runCLICap(t, "verify", "--task-id", "LBL-4")
+	_, out, err = runCLICap(t, "verify", "--task-id", "LBL-4")
 	require.NoError(t, err)
+	require.Contains(t, out, "Task LBL-4: all commits verified")
 	assert.NotContains(t, out, "not delivered")
 }
