@@ -92,6 +92,21 @@ jobs:
           bash scripts/sandbox-image/guest-debs-check-selftest.sh
           bash scripts/sandbox-image/guest-debs-repin-selftest.sh
           bash scripts/sandbox-image/guest-debs-gpg-selftest.sh --require
+          bash scripts/sandbox-image/guest-debs-stale-selftest.sh
+
+      # The pinned .deb files require exact versions of packages the guest base
+      # image already carries (perl-base). A GUEST_BASE_* change without a lock
+      # refresh would otherwise break the unpack with nothing saying so.
+      # Refs: FEAT-6.104.1
+      - name: Guest base — each .requires file matches its pinned image
+        if: ${{ !cancelled() }}
+        run: |
+          for arch in amd64 arm64; do
+            bash scripts/sandbox-image/guest-base-files.sh "$arch" "$RUNNER_TEMP/guest-base"
+            python3 scripts/sandbox-image/guest-debs-check.py base \
+              --requires "scripts/sandbox-image/guest-debs-$arch.requires" \
+              --status "$RUNNER_TEMP/guest-base/status-$arch"
+          done
 
       # The Homebrew tap rewrites only the version and sha256 lines of its
       # formula, so the rest of it drifts from brew/mgit.rb unless something
