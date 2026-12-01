@@ -379,6 +379,25 @@ func TestATaskBaseWithAMissingObjectStopsTheGuestRepo(t *testing.T) {
 	}
 }
 
+// A task base whose HEAD cannot be resolved, for any reason other than "there
+// is no such reference", stops the launch. Only a missing reference means "no
+// base yet"; treating every error that way would build a guest base that
+// silently leaves the tracked files under an ignored directory out.
+// A reference that names itself is one such HEAD. Refs: FEAT-6.114.5
+func TestATaskBaseWhoseHeadCannotBeResolvedStopsTheGuestRepo(t *testing.T) {
+	files := map[string]string{".gitignore": "build/\n", "keep.txt": "k\n", "build/kept.bin": "b\n"}
+	wt := t.TempDir()
+	writeFiles(t, wt, files)
+	priv := privateStoreTracking(t, files, []string{".gitignore", "keep.txt", "build/kept.bin"})
+	require.NoError(t, os.WriteFile(filepath.Join(priv, "HEAD"), []byte("ref: refs/heads/loop\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(priv, "refs", "heads", "loop"), []byte("ref: refs/heads/loop\n"), 0o600))
+
+	err := BuildForGuest(wt, priv, filepath.Join(t.TempDir(), "stage"), true)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "read the task base")
+}
+
 // baseEntry is the object the private store's base commit holds at path.
 func baseEntry(t *testing.T, store, path string) plumbing.Hash {
 	t.Helper()
