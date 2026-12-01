@@ -92,10 +92,10 @@ Darwin)
 	echo "== compose the guest base from ${MGIT_GUEST_OCI_REF:-the release-recorded base} =="
 	# fetch-guard: `mgit sandbox base from` pulls an OCI image through the
 	# product's own registry client (internal/sandboxd/guestbase/pull.go),
-	# which already bounds a whole pull at 15 minutes -- clause 2, in Go. It
-	# has no retry and no precondition restore, and wrapping the CLI here
-	# would guard the wrong layer: a retry outside the client cannot clear the
-	# half-written blob cache inside it. MGIT-145 carries that work.
+	# which bounds a whole pull at 15 minutes and tries a passing registry
+	# failure again with wider waits, saying so each time. A layer is checked
+	# before it is extracted, so a failed attempt leaves nothing behind
+	# (retry.go, layer_download.go). A wrapper here would guard the wrong layer.
 	# Refs: MGIT-143, MGIT-145
 	# No reference means the release-recorded base (MGIT-219).
 	MGIT_GUEST_IMAGE="$(mgit sandbox base from ${MGIT_GUEST_OCI_REF:+"$MGIT_GUEST_OCI_REF"} --json |

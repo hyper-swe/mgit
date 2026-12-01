@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `mgit sandbox base from` now tries a passing registry failure again: a
+  server error, a rate limit, a dropped connection, or a download that arrives
+  cut short or wrong. It makes up to four attempts, waits 2s, 4s and 8s between
+  them, and prints each retry. A refusal such as `404` still fails at once.
+  Each layer is now downloaded to a temporary file beside the base being
+  composed and checked before it is extracted, so a pull needs room for one
+  compressed layer there. Refs: MGIT-145
+
 ### Changed
 
 - The message mgit generates for `mgit squash` and `mgit export --format git`
