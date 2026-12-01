@@ -26,6 +26,10 @@ three tests below failed.
 With the change (commit `02f2bef`, run `46719557959`) the three tests passed,
 and so did the `linux_arm64` statement check.
 
+4. The recorded guest base is the image `debian:12` named when the release was
+   prepared, and the container test leg pins the same digest. —
+   `TestGuestBase_TheContainerLegPinsTheDigestTheRecordNames`
+
 ## Not shown
 
 A release rehearsal builds in snapshot mode, which skips the generated commit
