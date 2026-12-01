@@ -78,9 +78,12 @@ func buildMgitTestBinary(t *testing.T) string {
 	return bin
 }
 
+// realProcessBudget bounds one run of the built binary.
+var realProcessBudget = 10 * time.Second
+
 func runMgitTest(t *testing.T, bin, dir string, args ...string) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), realProcessBudget)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed argv, test-only
 	cmd.Dir = dir
@@ -96,7 +99,7 @@ func runMgitTest(t *testing.T, bin, dir string, args ...string) error {
 // branches on. A command that could not be started at all yields -1.
 func runMgitTestExit(t *testing.T, bin, dir string, args ...string) (string, int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), realProcessBudget)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed argv, test-only
 	cmd.Dir = dir
@@ -116,7 +119,7 @@ func runMgitTestExit(t *testing.T, bin, dir string, args ...string) (string, int
 
 func runMgitTestStdin(t *testing.T, bin, dir, stdin string, args ...string) (string, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), realProcessBudget)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed argv, test-only
 	cmd.Dir = dir
