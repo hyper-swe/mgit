@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After a tracked directory was replaced by a file of the same name, `mgit add
+  .` followed by `mgit commit` failed with `not a directory`. The files that
+  were under the directory are now recorded as deleted. Adding one of those
+  paths by name works too. Refs: MGIT-280
+
 ### Changed
 
 - The message mgit generates for `mgit squash` and `mgit export --format git`
