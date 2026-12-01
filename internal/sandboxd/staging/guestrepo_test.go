@@ -271,43 +271,97 @@ func TestIgnoredFilesAreDeliveredButNotInTheBaseCommit(t *testing.T) {
 	}
 }
 
-// A file the host repository tracks stays tracked in the guest's base, even
-// when an ignore rule matches it (it was added by force on the host). An
-// untracked file the same rules match stays out. Refs: FEAT-6.114.5
-func TestHostTrackedFilesThatMatchAnIgnoreRuleAreInTheBaseCommit(t *testing.T) {
-	wt := t.TempDir()
-	files := map[string]string{
-		".gitignore":     "*.log\nbuild/\n",
-		"keep.txt":       "k\n",
-		"forced.log":     "ignored by rule, tracked by force\n",
-		"build/kept.bin": "in an ignored directory, tracked by force\n",
-		"sub/forced.log": "nested, tracked by force\n",
-		"debug.log":      "ignored and untracked\n",
-		"build/out.bin":  "ignored and untracked\n",
+// A file mgit tracks is in the guest's base even when an ignore rule matches
+// it: the user added it to Git by force, and mgit's base commit, which the
+// private store carries, holds it. A task worktree has no .git, so that
+// commit is what says which files are tracked. An untracked file the same
+// rules match stays out. Refs: FEAT-6.114.5
+func TestTrackedFilesThatMatchAnIgnoreRuleAreInTheBaseCommit(t *testing.T) {
+	tracked := []string{
+		".gitignore", "keep.txt", "forced.log", "build/kept.bin",
+		"build/deep/kept.bin", "sub/forced.log",
 	}
+	untracked := []string{"debug.log", "build/out.bin", "build/deep/out.bin", "sub/other.log"}
+	files := map[string]string{}
+	for _, rel := range append(append([]string{}, tracked...), untracked...) {
+		files[rel] = rel + "\n"
+	}
+	files[".gitignore"] = "*.log\nbuild/\n"
+	wt := t.TempDir()
+	writeFiles(t, wt, files)
+
+	stage := filepath.Join(t.TempDir(), "stage")
+	require.NoError(t, BuildForGuest(wt, privateStoreTracking(t, files, tracked), stage, true))
+
+	assert.ElementsMatch(t, tracked, baseFiles(t, stage), "the base holds what mgit tracks")
+	for _, rel := range untracked {
+		_, err := os.Stat(filepath.Join(stage, rel))
+		assert.NoError(t, err, "%s is still delivered to the guest", rel)
+	}
+}
+
+// A tracked path the worktree no longer holds is not brought back, and does
+// not stop the launch. Refs: FEAT-6.114.5
+func TestATrackedFileMissingFromTheWorktreeStaysOutOfTheBaseCommit(t *testing.T) {
+	files := map[string]string{
+		".gitignore": "*.log\nbuild/\n", "keep.txt": "k\n",
+		"gone.log": "g\n", "build/gone.bin": "b\n",
+	}
+	wt := t.TempDir()
+	writeFiles(t, wt, map[string]string{".gitignore": files[".gitignore"], "keep.txt": files["keep.txt"]})
+	priv := privateStoreTracking(t, files, []string{".gitignore", "keep.txt", "gone.log", "build/gone.bin"})
+
+	stage := filepath.Join(t.TempDir(), "stage")
+	require.NoError(t, BuildForGuest(wt, priv, stage, true))
+
+	assert.ElementsMatch(t, []string{".gitignore", "keep.txt"}, baseFiles(t, stage))
+}
+
+// A base commit that cannot be read stops the launch; it never yields a guest
+// base that silently leaves tracked files out. Refs: FEAT-6.114.5
+func TestAnUnreadableTaskBaseStopsTheGuestRepo(t *testing.T) {
+	wt := t.TempDir()
+	writeFiles(t, wt, map[string]string{"keep.txt": "k\n"})
+	priv := privateStoreWith(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(priv, "refs", "heads", "task"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(priv, "refs", "heads", "task", "x"),
+		[]byte(strings.Repeat("1", 40)+"\n"), 0o600))
+
+	err := BuildForGuest(wt, priv, filepath.Join(t.TempDir(), "stage"), true)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "task base")
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
 	for rel, body := range files {
-		p := filepath.Join(wt, rel)
+		p := filepath.Join(dir, rel)
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
 		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
 	}
-	tracked := []string{".gitignore", "keep.txt", "forced.log", "build/kept.bin", "sub/forced.log"}
-	host, err := git.PlainInit(wt, false)
+}
+
+// privateStoreTracking is a private store whose HEAD commit holds the tracked
+// paths, as a provisioned store holds the task's base commit.
+func privateStoreTracking(t *testing.T, files map[string]string, tracked []string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFiles(t, dir, files)
+	repo, err := git.PlainInit(dir, false)
 	require.NoError(t, err)
-	hostTree, err := host.Worktree()
+	tree, err := repo.Worktree()
 	require.NoError(t, err)
 	for _, rel := range tracked {
 		// a path named to Add is added even when an ignore rule matches it
-		_, err := hostTree.Add(rel)
+		_, err := tree.Add(rel)
 		require.NoError(t, err)
 	}
-	_, err = hostTree.Commit("host", &git.CommitOptions{
+	_, err = tree.Commit("task base", &git.CommitOptions{
 		Author: &object.Signature{Name: "t", Email: "t@localhost", When: time.Unix(1, 0)},
 	})
 	require.NoError(t, err)
-	require.ElementsMatch(t, tracked, baseFiles(t, wt), "the host tracks the forced files")
-
-	stage := filepath.Join(t.TempDir(), "stage")
-	require.NoError(t, BuildForGuest(wt, privateStoreWith(t), stage, true))
-
-	assert.ElementsMatch(t, tracked, baseFiles(t, stage), "the base holds what the host tracks")
+	store := filepath.Join(dir, ".git")
+	require.ElementsMatch(t, tracked, baseFiles(t, dir), "the store tracks exactly these")
+	return store
 }
