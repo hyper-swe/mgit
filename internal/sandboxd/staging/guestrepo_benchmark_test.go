@@ -26,7 +26,7 @@ func BenchmarkGuestRepo20K(b *testing.B) {
 			}
 		}
 		b.StartTimer()
-		err := initGuestRepo(root)
+		err := initGuestRepo(root, nil)
 		b.StopTimer()
 		if err != nil {
 			b.Fatal(err)
