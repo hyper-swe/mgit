@@ -30,7 +30,7 @@ func showCmd() *cobra.Command {
 
 			// --task-id mode: show task info instead of a single commit.
 			if taskID != "" {
-				records, err := app.Commit.GetTaskCommits(ctx, taskID)
+				records, err := app.Commit.GetLabeledTaskCommits(ctx, taskID)
 				if err != nil {
 					return fmt.Errorf("show task: %w", err)
 				}
@@ -39,7 +39,7 @@ func showCmd() *cobra.Command {
 				}
 				_, _ = fmt.Fprintf(os.Stdout, "Task %s: %d commits\n", taskID, len(records))
 				for _, r := range records {
-					_, _ = fmt.Fprintf(os.Stdout, "  %s pos=%d %s\n", r.CommitHash[:8], r.Position, r.CreatedAt)
+					_, _ = fmt.Fprintf(os.Stdout, "  %s pos=%d %s%s\n", r.CommitHash[:8], r.Position, r.CreatedAt, deliveryMark(r.Delivery))
 				}
 				return nil
 			}
@@ -53,15 +53,24 @@ func showCmd() *cobra.Command {
 				return fmt.Errorf("show: %w", err)
 			}
 
+			delivery, err := app.Commit.CommitDelivery(ctx, c.CommitID)
+			if err != nil {
+				return fmt.Errorf("show: %w", err)
+			}
+
 			if formatJSON || format == "json" {
-				return json.NewEncoder(os.Stdout).Encode(c)
+				return json.NewEncoder(os.Stdout).Encode(shownCommit{Commit: c, Delivery: delivery})
 			}
 
 			_, _ = fmt.Fprintf(os.Stdout, "commit %s\n", c.CommitID)
 			_, _ = fmt.Fprintf(os.Stdout, "Author: %s\n", c.AgentID)
 			_, _ = fmt.Fprintf(os.Stdout, "Date:   %s\n", c.CreatedAt.Format(time.RFC3339))
 			_, _ = fmt.Fprintf(os.Stdout, "Task:   %s\n", c.TaskID.String())
-			_, _ = fmt.Fprintf(os.Stdout, "Type:   %s\n\n", c.CommitType)
+			_, _ = fmt.Fprintf(os.Stdout, "Type:   %s\n", c.CommitType)
+			if delivery != "" {
+				_, _ = fmt.Fprintf(os.Stdout, "Delivery: %s\n", delivery)
+			}
+			_, _ = fmt.Fprintln(os.Stdout)
 			_, _ = fmt.Fprintf(os.Stdout, "    %s\n", c.Message)
 
 			// A commit object does not store its FileDiffs, so compute them
