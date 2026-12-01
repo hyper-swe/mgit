@@ -145,6 +145,7 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 		ImageRef:     s.Lease.image,
 		Network:      network,
 		NoGuestRepo:  true,
+		ReviewLease:  true,
 		CPUs:         ReviewCPUs,
 		MemoryMB:     ReviewMemoryMB,
 	})

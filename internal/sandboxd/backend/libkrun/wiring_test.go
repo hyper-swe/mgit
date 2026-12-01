@@ -512,3 +512,36 @@ func TestSpawnChild_UnwritableConsole_FailsBeforeSpawning(t *testing.T) {
 		t.Errorf("error %q does not name the console", err)
 	}
 }
+
+// A review lease is delivered as its own files: the staged share holds the
+// lease and no private store, so the guest's seal sees only regular files. Any
+// other guest still gets the private store at .mgit.
+func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
+	for _, review := range []bool{true, false} {
+		wt := t.TempDir()
+		if err := os.WriteFile(filepath.Join(wt, "evidence.json"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		priv := t.TempDir()
+		if err := os.WriteFile(filepath.Join(priv, "HEAD"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := deliverWorktree(microvm.VMConfig{
+			WorktreePath: wt, PrivateStorePath: priv, StateDir: t.TempDir(), ReviewLease: review,
+			NoGuestRepo: true,
+		})
+		if err != nil {
+			t.Fatalf("review=%v: %v", review, err)
+		}
+		if _, err := os.Stat(filepath.Join(got, "evidence.json")); err != nil {
+			t.Fatalf("review=%v: the lease file is missing from the share: %v", review, err)
+		}
+		_, err = os.Lstat(filepath.Join(got, ".mgit"))
+		if review && err == nil {
+			t.Fatal("a review lease was delivered with a private store")
+		}
+		if !review && err != nil {
+			t.Fatalf("a guest that is not a review lease lost its private store: %v", err)
+		}
+	}
+}
