@@ -809,7 +809,10 @@ delivered files as one base commit (`base: the files this sandbox was given`),
 with a fixed identity and none of the host's history. It is made in process
 from the staged tree, so no host git binary, configuration, hook or
 environment variable takes part; if it cannot be made, the launch fails and
-says so. The guest's `.mgit` store is excluded from the base, and the
+says so. A file your ignore rules match is delivered but is not in the base
+commit, unless the task's base commit tracks it (for example, a file you added
+to Git by force): then it is in the base, so `git status` and `git diff` show
+edits to it. The guest's `.mgit` store is excluded from the base, and the
 repository is the guest's: host sync leaves it alone. `--no-guest-repo` turns
 it off, and the launch then prints how to make one in the guest if the
 worktree has git metadata. The guest image needs git to use the repository;

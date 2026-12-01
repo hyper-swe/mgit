@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The guest repository's base commit now holds the files mgit tracks even when
+  an ignore rule matches them, such as a file added to Git by force, so `git
+  status` and `git diff` in the guest show edits to them. Other ignored files
+  are still delivered and left out of the base. Refs: FEAT-6.114.5
+
 ### Changed
 
 - The message mgit generates for `mgit squash` and `mgit export --format git`
