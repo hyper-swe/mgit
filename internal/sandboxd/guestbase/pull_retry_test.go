@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -24,24 +26,35 @@ type flakyPull struct {
 	layer  string
 	dest   string
 	lines  []string
+	reg    *fakeRegistry
+	client *http.Client // nil uses the pull's own client
 	mu     sync.Mutex
 	counts map[string]int
 }
 
-// fault spoils the nth request (from 1) of one kind, "manifests" or the layer
-// digest, and reports whether it answered the request itself.
+// fault spoils the nth request (from 1) of one kind, "manifests", "config",
+// "token" or the layer digest, and reports whether it answered the request itself.
 type fault func(w http.ResponseWriter, kind string, n int) bool
 
 func newFlakyPull(t *testing.T, spoil fault) *flakyPull {
 	t.Helper()
-	_, srv, ref, layer := singleImageWithLayer(t, map[string]string{"bin/sh": "#!/bin/sh"})
+	reg, srv, ref, layer := singleImageWithLayer(t, map[string]string{"bin/sh": "#!/bin/sh"})
 	t.Cleanup(srv.Close)
-	p := &flakyPull{t: t, ref: ref, layer: layer, dest: filepath.Join(t.TempDir(), "base"), counts: map[string]int{}}
+	config := ""
+	for digest := range reg.blobs {
+		if digest != layer {
+			config = digest
+		}
+	}
+	p := &flakyPull{t: t, reg: reg, ref: ref, layer: layer, dest: filepath.Join(t.TempDir(), "base"), counts: map[string]int{}}
 	registry := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		kind := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		if strings.Contains(r.URL.Path, "/manifests/") {
 			kind = "manifests"
+		}
+		if strings.HasSuffix(r.URL.Path, "/blobs/"+config) {
+			kind = "config"
 		}
 		p.mu.Lock()
 		p.counts[kind]++
@@ -56,7 +69,7 @@ func newFlakyPull(t *testing.T, spoil fault) *flakyPull {
 }
 
 func (p *flakyPull) pull(ctx context.Context) error {
-	_, err := Pull(ctx, p.ref, p.dest, PullOptions{PlainHTTP: true, Progress: func(line string) {
+	_, err := Pull(ctx, p.ref, p.dest, PullOptions{PlainHTTP: true, HTTPClient: p.client, Progress: func(line string) {
 		p.lines = append(p.lines, line)
 	}})
 	return err
@@ -177,6 +190,113 @@ func TestPullRetry_ADroppedConnectionIsTriedAgain(t *testing.T) {
 	assertPulled(t, p.dest)
 	assert.Equal(t, 2, p.requests("manifests"))
 	assert.Len(t, p.retryLines(), 1, "%v", p.lines)
+}
+
+// firstOf spoils the first request of one kind.
+func firstOf(kind string, answer func(w http.ResponseWriter)) fault {
+	return func(w http.ResponseWriter, got string, n int) bool {
+		if got != kind || n != 1 {
+			return false
+		}
+		answer(w)
+		return true
+	}
+}
+
+// cutShort promises more bytes than it sends.
+func cutShort(w http.ResponseWriter) {
+	w.Header().Set("Content-Length", "4096")
+	_, _ = w.Write([]byte("only the start"))
+}
+
+func unavailable(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) }
+
+// assertRetriedOnce requires one retry line of mgit's own, naming the cause,
+// and a second request of the spoiled kind.
+func assertRetriedOnce(t *testing.T, p *flakyPull, kind, cause string) {
+	t.Helper()
+	require.Len(t, p.retryLines(), 1, "%v", p.lines)
+	assert.Contains(t, p.retryLines()[0], cause)
+	assert.Equal(t, 2, p.requests(kind))
+}
+
+func TestPullRetry_AManifestCutShortIsTriedAgain(t *testing.T) {
+	quickRetries(t)
+	p := newFlakyPull(t, firstOf("manifests", cutShort))
+
+	require.NoError(t, p.pull(context.Background()))
+
+	assertPulled(t, p.dest)
+	assertRetriedOnce(t, p, "manifests", "read manifest")
+}
+
+// An unreadable image config does not fail a pull, so the retry is seen in the
+// requests and the progress lines.
+func TestPullRetry_TheImageConfigIsTriedAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer func(http.ResponseWriter)
+		cause  string
+	}{
+		"a 503":            {unavailable, "503"},
+		"a body cut short": {cutShort, "read image config"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			quickRetries(t)
+			p := newFlakyPull(t, firstOf("config", tc.answer))
+
+			require.NoError(t, p.pull(context.Background()))
+
+			assertPulled(t, p.dest)
+			assertRetriedOnce(t, p, "config", tc.cause)
+			assert.NotContains(t, strings.Join(p.lines, "\n"), "image config unreadable")
+		})
+	}
+}
+
+// Every request here is on a new connection: on a used one, Go's HTTP client
+// would send a dropped GET again by itself and hide what mgit does.
+func TestPullRetry_TheTokenRequestIsTriedAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer func(http.ResponseWriter)
+		cause  string
+	}{
+		"a dropped connection": {dropConnection, "fetch token from"},
+		"a 503":                {unavailable, "token endpoint"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			quickRetries(t)
+			p := newFlakyPull(t, firstOf("token", tc.answer))
+			p.reg.requireToken = true
+			p.client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+
+			require.NoError(t, p.pull(context.Background()))
+
+			assertPulled(t, p.dest)
+			assertRetriedOnce(t, p, "token", tc.cause)
+		})
+	}
+}
+
+// A disk that will not take a layer's bytes ends the pull at once: another
+// download cannot mend it.
+func TestPullRetry_AWriteFailureIsFinal(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /dev/full, a path that opens and takes no bytes")
+	}
+	quickRetries(t)
+	p := newFlakyPull(t, nil)
+	var lines []string
+	c := newClient(PullOptions{PlainHTTP: true, Progress: func(line string) { lines = append(lines, line) }})
+	ctx := context.Background()
+
+	err := c.retrying(ctx, "layer", func() error {
+		return c.downloadLayerOnce(ctx, p.ref, descriptor{Digest: p.layer}, "/dev/full")
+	})
+
+	require.ErrorIs(t, err, syscall.ENOSPC)
+	assert.ErrorContains(t, err, "write layer")
+	assert.Empty(t, lines)
+	assert.Equal(t, 1, p.requests(p.layer))
 }
 
 // The next attempt starts clean: nothing from a download whose bytes were
