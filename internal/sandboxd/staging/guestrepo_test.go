@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -350,6 +351,53 @@ func TestAnUnreadableTaskBaseStopsTheGuestRepo(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "task base")
+}
+
+// A task base that is only partly readable stops the launch as well. Without
+// either object the tracked files under it cannot all be named, and a base
+// that left some of them out must not be made. Refs: FEAT-6.114.5
+func TestATaskBaseWithAMissingObjectStopsTheGuestRepo(t *testing.T) {
+	for name, tracked := range map[string]struct {
+		path string
+		want string
+	}{
+		"a directory's tree": {path: "build", want: "read the task base tree"},
+		"a file's content":   {path: "build/kept.bin", want: "list the task base files"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{".gitignore": "build/\n", "keep.txt": "k\n", "build/kept.bin": "b\n"}
+			wt := t.TempDir()
+			writeFiles(t, wt, files)
+			priv := privateStoreTracking(t, files, []string{".gitignore", "keep.txt", "build/kept.bin"})
+			removeObject(t, priv, baseEntry(t, priv, tracked.path))
+
+			err := BuildForGuest(wt, priv, filepath.Join(t.TempDir(), "stage"), true)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tracked.want)
+		})
+	}
+}
+
+// baseEntry is the object the private store's base commit holds at path.
+func baseEntry(t *testing.T, store, path string) plumbing.Hash {
+	t.Helper()
+	repo, err := git.PlainOpen(filepath.Dir(store))
+	require.NoError(t, err)
+	head, err := repo.Head()
+	require.NoError(t, err)
+	commit, err := repo.CommitObject(head.Hash())
+	require.NoError(t, err)
+	tree, err := commit.Tree()
+	require.NoError(t, err)
+	entry, err := tree.FindEntry(path)
+	require.NoError(t, err)
+	return entry.Hash
+}
+
+func removeObject(t *testing.T, store string, hash plumbing.Hash) {
+	t.Helper()
+	require.NoError(t, os.Remove(filepath.Join(store, "objects", hash.String()[:2], hash.String()[2:])))
 }
 
 func writeFiles(t *testing.T, dir string, files map[string]string) {
