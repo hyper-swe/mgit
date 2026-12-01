@@ -103,3 +103,31 @@ func TestAReviewLeaseSealedInTheDaemonsLayoutIsOutsideTheSharedStoreAndOpens(t *
 		t.Errorf("a lease was also left under the host root, inside the store")
 	}
 }
+
+// Outside a .mgit directory the layout is what it always was; inside one the
+// store is elsewhere, the same for the same host root, and different for another.
+func TestLeaseStoreKeepsTheLayoutOutsideAStoreAndMovesItInsideOne(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	plainRoot := t.TempDir()
+	got, err := reviewguest.LeaseStore(plainRoot)
+	if err != nil || got != filepath.Join(plainRoot, "review", "leases") {
+		t.Fatalf("outside a store: %q, %v", got, err)
+	}
+	in := filepath.Join(t.TempDir(), ".mgit", "sandbox")
+	a, err := reviewguest.LeaseStore(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(a, filepath.Dir(in)) {
+		t.Errorf("a lease store inside the shared store: %s", a)
+	}
+	b, _ := reviewguest.LeaseStore(in)
+	other, _ := reviewguest.LeaseStore(filepath.Join(t.TempDir(), ".mgit", "sandbox"))
+	if a != b || a == other {
+		t.Errorf("the store is not a function of the host root: %s %s %s", a, b, other)
+	}
+	if _, err := reviewguest.LeaseStore("relative/.mgit/sandbox"); err == nil {
+		t.Errorf("a relative host root was accepted")
+	}
+}
