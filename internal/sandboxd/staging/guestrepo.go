@@ -65,18 +65,26 @@ func (r omittedRoots) Match(path []string, _ bool) gitignore.MatchResult {
 // trackedPaths keeps every file mgit tracks in the base commit, whatever the
 // ignore rules say: the user added it to Git by force. It holds each tracked
 // path and each directory above one, so an ignored directory with a tracked
-// file in it is still walked. The rules still apply to every other path.
+// file in it is still walked. The value says which paths are directories: a
+// file found where a directory is tracked is not tracked. The rules still
+// apply to every other path.
 type trackedPaths map[string]bool
 
-func (t trackedPaths) Match(path []string, _ bool) gitignore.MatchResult {
-	if t[strings.Join(path, "/")] {
+func (t trackedPaths) holds(name string, isDir bool) bool {
+	dir, ok := t[name]
+	return ok && dir == isDir
+}
+
+func (t trackedPaths) Match(path []string, isDir bool) gitignore.MatchResult {
+	if t.holds(strings.Join(path, "/"), isDir) {
 		return gitignore.Include
 	}
 	return gitignore.NoMatch
 }
 
 func (t trackedPaths) add(file string) {
-	for p := file; p != "."; p = path.Dir(p) {
+	t[file] = false
+	for p := path.Dir(file); p != "."; p = path.Dir(p) {
 		t[p] = true
 	}
 }
@@ -152,7 +160,7 @@ func initGuestRepo(dir string, tracked trackedPaths) error {
 	ignored := gitignore.NewMatcher(patterns)
 	omit := omittedRoots{".git": true, GuestStoreName: true}
 	for _, e := range entries {
-		if !tracked[e.Name()] && ignored.Match([]string{e.Name()}, e.IsDir()) {
+		if !tracked.holds(e.Name(), e.IsDir()) && ignored.Match([]string{e.Name()}, e.IsDir()) {
 			omit[e.Name()] = true
 		}
 	}
