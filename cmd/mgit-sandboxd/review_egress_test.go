@@ -152,7 +152,7 @@ func TestRun_HandsTheWiredEgressStackToTheReviewRunner(t *testing.T) {
 		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok && types.ExprString(call.Fun) == "serveReviewEgress" {
-				var args []string
+				args := make([]string, 0, len(call.Args))
 				for _, arg := range call.Args {
 					args = append(args, types.ExprString(arg))
 				}
