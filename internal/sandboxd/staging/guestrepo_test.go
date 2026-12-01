@@ -270,3 +270,44 @@ func TestIgnoredFilesAreDeliveredButNotInTheBaseCommit(t *testing.T) {
 		assert.NoError(t, err, "%s is still delivered to the guest", rel)
 	}
 }
+
+// A file the host repository tracks stays tracked in the guest's base, even
+// when an ignore rule matches it (it was added by force on the host). An
+// untracked file the same rules match stays out. Refs: FEAT-6.114.5
+func TestHostTrackedFilesThatMatchAnIgnoreRuleAreInTheBaseCommit(t *testing.T) {
+	wt := t.TempDir()
+	files := map[string]string{
+		".gitignore":     "*.log\nbuild/\n",
+		"keep.txt":       "k\n",
+		"forced.log":     "ignored by rule, tracked by force\n",
+		"build/kept.bin": "in an ignored directory, tracked by force\n",
+		"sub/forced.log": "nested, tracked by force\n",
+		"debug.log":      "ignored and untracked\n",
+		"build/out.bin":  "ignored and untracked\n",
+	}
+	for rel, body := range files {
+		p := filepath.Join(wt, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
+	}
+	tracked := []string{".gitignore", "keep.txt", "forced.log", "build/kept.bin", "sub/forced.log"}
+	host, err := git.PlainInit(wt, false)
+	require.NoError(t, err)
+	hostTree, err := host.Worktree()
+	require.NoError(t, err)
+	for _, rel := range tracked {
+		// a path named to Add is added even when an ignore rule matches it
+		_, err := hostTree.Add(rel)
+		require.NoError(t, err)
+	}
+	_, err = hostTree.Commit("host", &git.CommitOptions{
+		Author: &object.Signature{Name: "t", Email: "t@localhost", When: time.Unix(1, 0)},
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, tracked, baseFiles(t, wt), "the host tracks the forced files")
+
+	stage := filepath.Join(t.TempDir(), "stage")
+	require.NoError(t, BuildForGuest(wt, privateStoreWith(t), stage, true))
+
+	assert.ElementsMatch(t, tracked, baseFiles(t, stage), "the base holds what the host tracks")
+}
