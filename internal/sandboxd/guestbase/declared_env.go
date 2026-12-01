@@ -83,14 +83,20 @@ func (c *client) fetchImageConfig(ctx context.Context, ref Ref, cfg descriptor) 
 		return doc, nil
 	}
 	url := fmt.Sprintf("%s://%s/v2/%s/blobs/%s", c.scheme, ref.Registry, ref.Repository, cfg.Digest)
-	body, err := c.get(ctx, url, ref, []string{cfg.MediaType, "*/*"})
+	var data []byte
+	err := c.retrying(ctx, "image config", func() error {
+		body, err := c.get(ctx, url, ref, []string{cfg.MediaType, "*/*"})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = body.Close() }()
+		if data, err = io.ReadAll(io.LimitReader(body, maxConfigBlob)); err != nil {
+			return passing(fmt.Errorf("guest base: read image config: %w", err))
+		}
+		return nil
+	})
 	if err != nil {
 		return doc, err
-	}
-	defer func() { _ = body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(body, maxConfigBlob))
-	if err != nil {
-		return doc, fmt.Errorf("guest base: read image config: %w", err)
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return doc, fmt.Errorf("guest base: parse image config: %w", err)
