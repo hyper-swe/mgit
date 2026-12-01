@@ -114,6 +114,9 @@ func assertPulled(t *testing.T, dest string) {
 	body, err := os.ReadFile(filepath.Join(dest, "bin", "sh")) //nolint:gosec // test-owned temp dir
 	require.NoError(t, err)
 	assert.Equal(t, "#!/bin/sh", string(body))
+	beside, err := os.ReadDir(filepath.Dir(dest))
+	require.NoError(t, err)
+	assert.Len(t, beside, 1, "no download file is left beside the base")
 }
 
 func TestPullRetry_APassingFailureIsTriedAgainAndSaidSo(t *testing.T) {
