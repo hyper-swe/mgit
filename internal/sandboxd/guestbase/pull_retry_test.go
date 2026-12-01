@@ -230,7 +230,7 @@ func TestPullRetry_ARefusalIsNotTriedAgain(t *testing.T) {
 	}
 }
 
-// A cancelled pull stops during a wait and says it was cancelled.
+// A canceled pull stops during a wait and says it was canceled.
 func TestPullRetry_CancellingEndsTheWait(t *testing.T) {
 	saved := pullRetryDelays
 	pullRetryDelays = []time.Duration{time.Hour}
@@ -255,7 +255,7 @@ func TestPullRetry_CancellingEndsTheWait(t *testing.T) {
 		assert.True(t, errors.Is(err, context.Canceled), "%v", err)
 		assert.ErrorContains(t, err, "503", "the last failure is still named")
 	case <-time.After(30 * time.Second):
-		t.Fatal("the pull kept waiting after it was cancelled")
+		t.Fatal("the pull kept waiting after it was canceled")
 	}
 }
 

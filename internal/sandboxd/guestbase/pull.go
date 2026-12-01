@@ -254,8 +254,19 @@ func hostOCIArch() string {
 	}
 }
 
-// fetchManifest GETs one manifest and returns it with its digest.
+// fetchManifest GETs one manifest and returns it with its digest, trying a
+// passing failure again.
 func (c *client) fetchManifest(ctx context.Context, ref Ref, target string) (manifestDoc, string, error) {
+	var doc manifestDoc
+	var digest string
+	err := c.retrying(ctx, "manifest of "+ref.Repository, func() (err error) {
+		doc, digest, err = c.fetchManifestOnce(ctx, ref, target)
+		return err
+	})
+	return doc, digest, err
+}
+
+func (c *client) fetchManifestOnce(ctx context.Context, ref Ref, target string) (manifestDoc, string, error) {
 	url := fmt.Sprintf("%s://%s/v2/%s/manifests/%s", c.scheme, ref.Registry, ref.Repository, target)
 	resp, err := c.getResponse(ctx, url, ref, []string{
 		mediaTypeOCIIndex, mediaTypeOCIManifest, mediaTypeDockerList, mediaTypeDockerManifest,
@@ -267,7 +278,7 @@ func (c *client) fetchManifest(ctx context.Context, ref Ref, target string) (man
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return manifestDoc{}, "", fmt.Errorf("guest base: read manifest for %s: %w", ref, err)
+		return manifestDoc{}, "", passing(fmt.Errorf("guest base: read manifest for %s: %w", ref, err))
 	}
 	var doc manifestDoc
 	if err := json.Unmarshal(raw, &doc); err != nil || !doc.isManifest() {
@@ -303,41 +314,27 @@ func (doc manifestDoc) isManifest() bool {
 	return doc.Manifests != nil || (doc.Layers != nil && doc.Config.Digest != "")
 }
 
-// extractLayer streams one layer blob, verifying its digest as it reads, and
-// untars it into destDir.
+// extractLayer downloads one layer blob, and once its digest is verified,
+// untars it into destDir. The download is kept beside destDir, never in it.
 func (c *client) extractLayer(ctx context.Context, ref Ref, layer descriptor, destDir string) error {
-	url := fmt.Sprintf("%s://%s/v2/%s/blobs/%s", c.scheme, ref.Registry, ref.Repository, layer.Digest)
-	body, err := c.get(ctx, url, ref, nil)
+	path, err := c.downloadLayer(ctx, ref, layer, filepath.Dir(filepath.Clean(destDir)))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = body.Close() }()
+	defer func() { _ = os.Remove(path) }()
+	file, err := os.Open(path) //nolint:gosec // the file downloadLayer wrote
+	if err != nil {
+		return fmt.Errorf("guest base: read layer %s: %w", shortDigest(layer.Digest), err)
+	}
+	defer func() { _ = file.Close() }()
 
-	// Hash WHILE extracting rather than downloading then checking: the digest
-	// is verified after the stream is consumed, and a mismatch fails the pull.
-	hasher := sha256.New()
-	tee := io.TeeReader(io.LimitReader(body, maxLayerBytes), hasher)
-
-	zr, err := gzip.NewReader(tee)
+	zr, err := gzip.NewReader(file)
 	if err != nil {
 		return fmt.Errorf("guest base: layer %s is not gzip: %w", shortDigest(layer.Digest), err)
 	}
 	defer func() { _ = zr.Close() }()
 
-	if err := extractTar(zr, destDir); err != nil {
-		return err
-	}
-	// Drain any trailing bytes so the hash covers the whole blob.
-	if _, err := io.Copy(io.Discard, tee); err != nil {
-		return fmt.Errorf("guest base: read layer %s: %w", shortDigest(layer.Digest), err)
-	}
-	got := "sha256:" + hex.EncodeToString(hasher.Sum(nil))
-	if got != layer.Digest {
-		return fmt.Errorf(
-			"guest base: layer digest mismatch: got %s, manifest says %s — the registry "+
-				"served different bytes than were requested", got, layer.Digest)
-	}
-	return nil
+	return extractTar(zr, destDir)
 }
 
 // get performs an authenticated GET, following a registry's bearer-token
@@ -369,7 +366,7 @@ func (c *client) getResponse(ctx context.Context, url string, ref Ref, accept []
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("guest base: %s returned %s", url, resp.Status)
+		return nil, statusError(fmt.Errorf("guest base: %s returned %s", url, resp.Status), resp.StatusCode)
 	}
 	return resp, nil
 }
@@ -388,7 +385,7 @@ func (c *client) do(ctx context.Context, url string, accept []string) (*http.Res
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("guest base: fetch %s: %w", url, err)
+		return nil, passing(fmt.Errorf("guest base: fetch %s: %w", url, err))
 	}
 	return resp, nil
 }
@@ -418,11 +415,11 @@ func (c *client) authenticate(ctx context.Context, challenge string, ref Ref) er
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("guest base: fetch token from %s: %w", realm, err)
+		return passing(fmt.Errorf("guest base: fetch token from %s: %w", realm, err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("guest base: token endpoint %s returned %s", realm, resp.Status)
+		return statusError(fmt.Errorf("guest base: token endpoint %s returned %s", realm, resp.Status), resp.StatusCode)
 	}
 	var tok struct {
 		Token       string `json:"token"`
