@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- When a sandbox sync is refused because the guest's tree does not hold what was
+  synced, the message no longer says the guest's tree is not the one being
+  written to. It lists the causes that each kind of mismatch it found (absent or
+  still present, stale content, mode) leaves open. Refs: MGIT-186
+
 - The message mgit generates for `mgit squash` and `mgit export --format git`
   now names a rollback only as `rolled back step N` (N counts from 0). The
   reason given to `mgit rollback --reason` stays in the revert commit and in
