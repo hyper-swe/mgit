@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -78,8 +79,24 @@ func buildMgitTestBinary(t *testing.T) string {
 	return bin
 }
 
-// realProcessBudget bounds one run of the built binary.
-var realProcessBudget = 10 * time.Second
+// realProcessBudget bounds one run of the built binary, so a hung command ends
+// the test instead of the whole suite. It is far above the runs it bounds: on a
+// quiet machine the slowest seen took 3.7s (MGIT-184), and a loaded host pushed
+// `mgit init` past the 10s these helpers used to allow. Two minutes is about 30
+// times the slowest quiet run. Refs: MGIT-115, MGIT-184
+var realProcessBudget = 2 * time.Minute
+
+// budgetError names the harness when it was the harness that ended the run. A
+// killed process otherwise reads "signal: killed", which is what a crash looks
+// like.
+func budgetError(ctx context.Context, started time.Time, err error) error {
+	if err == nil || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("test budget of %s exceeded after %s (the test harness killed the process; "+
+		"a loaded host does this), not a crash: %w",
+		realProcessBudget, time.Since(started).Round(time.Millisecond), err)
+}
 
 func runMgitTest(t *testing.T, bin, dir string, args ...string) error {
 	t.Helper()
@@ -87,7 +104,9 @@ func runMgitTest(t *testing.T, bin, dir string, args ...string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed argv, test-only
 	cmd.Dir = dir
+	started := time.Now()
 	out, err := cmd.CombinedOutput()
+	err = budgetError(ctx, started, err)
 	if err != nil {
 		t.Logf("mgit %v: %v\n%s", args, err, out)
 	}
@@ -103,7 +122,12 @@ func runMgitTestExit(t *testing.T, bin, dir string, args ...string) (string, int
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed argv, test-only
 	cmd.Dir = dir
+	started := time.Now()
 	out, err := cmd.CombinedOutput()
+	if reported := budgetError(ctx, started, err); reported != err { //nolint:errorlint // identity: was it wrapped
+		// callers read the output, so the reason goes where they will see it
+		out = append(out, []byte(reported.Error()+"\n")...)
+	}
 	code := 0
 	if err != nil {
 		var ee *exec.ExitError
@@ -124,6 +148,7 @@ func runMgitTestStdin(t *testing.T, bin, dir, stdin string, args ...string) (str
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // fixed argv, test-only
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(stdin)
+	started := time.Now()
 	out, err := cmd.Output()
-	return string(out), err
+	return string(out), budgetError(ctx, started, err)
 }
