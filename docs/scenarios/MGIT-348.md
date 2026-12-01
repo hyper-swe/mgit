@@ -6,6 +6,9 @@ The changelog had no section for 0.8.0 or 0.8.2, and one entry that shipped in
 v0.8.0 was still under Unreleased. The published release notes are the header
 from the release configuration followed by a list of commit subjects.
 
+With the tests alone (commit `17e630e`, run `46717464157`, `Test` job) the
+three tests below failed.
+
 ## After
 
 1. For the tag v0.8.2 the release body opens with "This release contains
