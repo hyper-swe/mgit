@@ -121,9 +121,8 @@ func assertPulled(t *testing.T, dest string) {
 
 func TestPullRetry_APassingFailureIsTriedAgainAndSaidSo(t *testing.T) {
 	for name, answer := range map[string]func(http.ResponseWriter){
-		"a 503":                func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) },
-		"too many requests":    func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
-		"a dropped connection": dropConnection,
+		"a 503":             func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) },
+		"too many requests": func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
 		"a download cut short": func(w http.ResponseWriter) {
 			w.Header().Set("Content-Length", "4096")
 			_, _ = w.Write([]byte("only the start"))
@@ -157,6 +156,26 @@ func TestPullRetry_AManifestRequestIsTriedAgainToo(t *testing.T) {
 	require.NoError(t, p.pull(context.Background()))
 
 	assertPulled(t, p.dest)
+	assert.Len(t, p.retryLines(), 1, "%v", p.lines)
+}
+
+// A connection that drops with no answer is tried again. This is the pull's
+// first request, on a new connection: on a connection it has used before, Go's
+// HTTP client sends a GET again by itself, and no retry of mgit's is needed.
+func TestPullRetry_ADroppedConnectionIsTriedAgain(t *testing.T) {
+	quickRetries(t)
+	p := newFlakyPull(t, func(w http.ResponseWriter, kind string, n int) bool {
+		if kind != "manifests" || n != 1 {
+			return false
+		}
+		dropConnection(w)
+		return true
+	})
+
+	require.NoError(t, p.pull(context.Background()))
+
+	assertPulled(t, p.dest)
+	assert.Equal(t, 2, p.requests("manifests"))
 	assert.Len(t, p.retryLines(), 1, "%v", p.lines)
 }
 
