@@ -279,6 +279,18 @@ func (s *CommitService) GetTaskCommits(ctx context.Context, taskID string) ([]in
 	return s.indexStore.GetTaskCommits(ctx, taskID)
 }
 
+// GetLabeledTaskCommits returns a task's ledger rows with their delivery
+// labels, for readers that print them. Refs: FR-4, MGIT-323.6
+func (s *CommitService) GetLabeledTaskCommits(ctx context.Context, taskID string) ([]index.LabeledCommit, error) {
+	return s.indexStore.GetLabeledTaskCommits(ctx, taskID)
+}
+
+// CommitDelivery labels one commit hash, or returns "" when no ledger row
+// names it. Refs: MGIT-323.6
+func (s *CommitService) CommitDelivery(ctx context.Context, hash string) (index.Delivery, error) {
+	return s.indexStore.CommitDelivery(ctx, hash)
+}
+
 // autoMessage generates a commit message from file diffs.
 func autoMessage(taskID string, diffs []model.FileDiff) string {
 	if len(diffs) == 0 {

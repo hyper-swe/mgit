@@ -234,7 +234,7 @@ func (s *Server) listCommitsHandler(c echo.Context) error {
 // getTaskCommitsHandler handles GET /api/v1/tasks/:id/commits.
 func (s *Server) getTaskCommitsHandler(c echo.Context) error {
 	taskID := c.Param("id")
-	records, err := s.commit.GetTaskCommits(c.Request().Context(), taskID)
+	records, err := s.commit.GetLabeledTaskCommits(c.Request().Context(), taskID)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}

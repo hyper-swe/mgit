@@ -13,9 +13,12 @@ import (
 	"github.com/hyper-swe/mgit/internal/store/index"
 )
 
-// BundleVersion is the on-disk format version emitted by Export and
-// expected by Import.
-const BundleVersion = "1"
+// BundleVersion is the on-disk format version Export emits. Version 2 adds each
+// row's delivery label, which the manifest checksum covers. Import accepts it
+// and version 1, and takes no authority from either. Refs: MGIT-323.6
+const BundleVersion = "2"
+
+const bundleVersionUnlabeled = "1"
 
 // BundleFormat identifies a file as an mgit bundle.
 const BundleFormat = "mgit-bundle"
@@ -38,11 +41,12 @@ const (
 // Bundle is the on-wire representation of an mgit bundle archive.
 // Refs: FR-12.4, FR-12.5, MGIT-4.2.12
 type Bundle struct {
-	Version     string               `json:"version"`
-	Format      string               `json:"format"`
-	CreatedAt   string               `json:"created_at"`
-	Manifest    BundleManifest       `json:"manifest"`
-	TaskCommits []index.CommitRecord `json:"task_commits"`
+	Version   string         `json:"version"`
+	Format    string         `json:"format"`
+	CreatedAt string         `json:"created_at"`
+	Manifest  BundleManifest `json:"manifest"`
+	// TaskCommits carry their delivery label for the reader. Import ignores it.
+	TaskCommits []index.LabeledCommit `json:"task_commits"`
 }
 
 // BundleManifest carries the integrity metadata for a Bundle.
@@ -86,9 +90,9 @@ func NewBundleService(idx *index.Store, clock func() time.Time) *BundleService {
 // the desired task list.
 // Refs: FR-12.4
 func (s *BundleService) Export(ctx context.Context, taskIDs []string) ([]byte, error) {
-	var records []index.CommitRecord
+	var records []index.LabeledCommit
 	for _, taskID := range taskIDs {
-		recs, err := s.indexStore.GetTaskCommits(ctx, taskID)
+		recs, err := s.indexStore.GetLabeledTaskCommits(ctx, taskID)
 		if err != nil {
 			return nil, fmt.Errorf("bundle export: get %s: %w", taskID, err)
 		}
@@ -136,7 +140,7 @@ func (s *BundleService) Import(ctx context.Context, data []byte, mode ImportMode
 		return nil, fmt.Errorf("bundle import: %w: not an mgit bundle (format=%q)",
 			model.ErrVerificationFailed, bundle.Format)
 	}
-	if bundle.Version != BundleVersion {
+	if bundle.Version != BundleVersion && bundle.Version != bundleVersionUnlabeled {
 		return nil, fmt.Errorf("bundle import: %w: unsupported version %q",
 			model.ErrVerificationFailed, bundle.Version)
 	}
@@ -212,9 +216,10 @@ func (s *BundleService) Import(ctx context.Context, data []byte, mode ImportMode
 // canonicalChecksum returns the SHA-256 over the canonical JSON
 // serialization of the given records. Two semantically equivalent record
 // slices produce the same checksum.
-func canonicalChecksum(records []index.CommitRecord) (string, error) {
+func canonicalChecksum(records []index.LabeledCommit) (string, error) {
 	// json.Marshal of a slice is deterministic for record fields with
-	// concrete (non-map) types, which is the case for CommitRecord.
+	// concrete (non-map) types, which is the case for LabeledCommit. A row
+	// with no label marshals as version 1 wrote it.
 	data, err := json.Marshal(records)
 	if err != nil {
 		return "", fmt.Errorf("marshal: %w", err)

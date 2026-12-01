@@ -39,7 +39,7 @@ type taskLogJSON struct {
 // integrator re-deriving messages one `mgit show` at a time, which is the
 // friction this view exists to remove. Refs: MGIT-155
 type taskLogCommitJSON struct {
-	index.CommitRecord
+	index.LabeledCommit
 	// Subject is empty when the commit object could not be read. Absent rather
 	// than invented: a machine reader can tell "no subject recorded" from "the
 	// subject is the empty string" only if we never fabricate one.
@@ -79,7 +79,7 @@ const cadenceTokenDoc = "\n\nCOMMIT-CADENCE EVIDENCE (stable contract). With --t
 // runTaskLog prints one task's commit trail together with its commit-cadence
 // evidence label. Refs: FR-4, FR-8.4, MGIT-110
 func runTaskLog(ctx context.Context, app *App, taskID string, asJSON bool) error {
-	records, err := app.Commit.GetTaskCommits(ctx, taskID)
+	records, err := app.Commit.GetLabeledTaskCommits(ctx, taskID)
 	if err != nil {
 		return fmt.Errorf("log: %w", err)
 	}
@@ -92,7 +92,7 @@ func runTaskLog(ctx context.Context, app *App, taskID string, asJSON bool) error
 		commits := make([]taskLogCommitJSON, 0, len(records))
 		for _, r := range records {
 			commits = append(commits, taskLogCommitJSON{
-				CommitRecord: r, Subject: subjectFor(ctx, app, r.CommitHash),
+				LabeledCommit: r, Subject: subjectFor(ctx, app, r.CommitHash),
 			})
 		}
 		return json.NewEncoder(os.Stdout).Encode(taskLogJSON{
@@ -102,7 +102,7 @@ func runTaskLog(ctx context.Context, app *App, taskID string, asJSON bool) error
 
 	for _, r := range records {
 		_, _ = fmt.Fprintln(os.Stdout,
-			taskLogLine(shortHash(r.CommitHash), r.TaskID, subjectFor(ctx, app, r.CommitHash)))
+			taskLogLine(shortHash(r.CommitHash), r.TaskID, subjectFor(ctx, app, r.CommitHash))+deliveryMark(r.Delivery))
 	}
 	printCadence(os.Stdout, cadence)
 	return nil

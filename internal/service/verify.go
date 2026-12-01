@@ -52,6 +52,26 @@ func (s *VerifyService) VerifyCommitChain(ctx context.Context, hashes []string) 
 	return nil
 }
 
+// DeliveryNote says how many of a task's ledger rows are not delivered, or ""
+// when all are. A task can pass verification, which checks integrity, with
+// rows that never reached the host. Refs: MGIT-323.6
+func (s *VerifyService) DeliveryNote(ctx context.Context, taskID string) (string, error) {
+	rows, err := s.indexStore.GetLabeledTaskCommits(ctx, taskID)
+	if err != nil {
+		return "", fmt.Errorf("verify task %s: %w", taskID, err)
+	}
+	notDelivered := 0
+	for _, r := range rows {
+		if r.Delivery != index.DeliveryDelivered {
+			notDelivered++
+		}
+	}
+	if notDelivered == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("%d of %d ledger rows are not delivered; verification does not show delivery", notDelivered, len(rows)), nil
+}
+
 // VerifyTaskCommits validates all commits for a task form a valid chain.
 // Refs: FR-12
 func (s *VerifyService) VerifyTaskCommits(ctx context.Context, taskID string) error {

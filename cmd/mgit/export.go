@@ -100,7 +100,7 @@ func buildExportPayload(ctx context.Context, app *App, format, taskID string, om
 		// Reads the task's indexed micro-commits straight from SQLite — no
 		// squash involved, so it never depended on the state MGIT-112 was
 		// missing.
-		records, err := app.Commit.GetTaskCommits(ctx, taskID)
+		records, err := app.Commit.GetLabeledTaskCommits(ctx, taskID)
 		if err != nil {
 			return exportPayload{}, fmt.Errorf("export json: %w", err)
 		}
