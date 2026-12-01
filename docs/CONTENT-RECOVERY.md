@@ -22,6 +22,29 @@ can inspect retained changes, including pending and legacy commits, without
 admitting those commits for export or apply. An unreadable diff is an error,
 not successful metadata-only output.
 
+## See which rows were delivered
+
+`mgit show --task-id`, `mgit log --task-id`, `mgit export --format json`, the
+HTTP task-commits endpoint and the MCP `mgit_log` and `mgit_export` tools give
+each task row a `delivery` field:
+
+- `delivered`: this repository recorded the row as delivered to the host;
+- `undelivered`: it came from a sandbox land that has not been delivered;
+- `unknown`: there is no local record, as for a row written before the
+  admission ledger or imported from a bundle.
+
+In text output only rows that are not delivered carry a mark. `mgit show <hash>`
+adds a `Delivery:` line when a task row names the commit; if several rows do and
+they differ, it shows `unknown` before `undelivered` before `delivered`. `mgit
+verify --task-id` checks integrity as before, and also says how many rows are
+not delivered. The label is information: it does not let any command export or
+apply a row.
+
+Bundles are written as version 2, which carries the label under the manifest
+checksum. `mgit import` accepts versions 1 and 2 and trusts neither label:
+imported rows read `unknown`. mgit releases up to and including 0.8.1 refuse a
+version 2 bundle with `unsupported version`.
+
 ## Preserve inspected files as a new task
 
 Keep the original repository and its stores for audit. Inspect the files you
