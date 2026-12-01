@@ -266,6 +266,12 @@ func run(args []string, out, logSink io.Writer) int {
 		// unserved rather than issuing anything unkeyed.
 		var reviewSvc *reviewsvc.Service
 		var reviewCfg reviewsvc.RunnerConfig
+		// The land path creates that key on first use, but it is wired later
+		// in this start. Without this the first daemon on a new host root
+		// served no review until it was restarted. Refs: FEAT-3.347.1.8
+		if _, kerr := loadOrGenerateAttestor(opts.hostRoot, clock, logger); kerr != nil {
+			logger.Warn("the host attestation key is not available", "reason", kerr.Error())
+		}
 		if rs, rerr := reviewsvc.New(opts.hostRoot, clock); rerr != nil {
 			logger.Warn("review prepare is not served", "reason", rerr.Error())
 		} else {
