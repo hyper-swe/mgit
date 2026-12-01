@@ -37,18 +37,16 @@ func TestRun_FirstDaemonOnANewHostRoot_ServesReviewPrepare(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.Remove(sockDir) })
 	socket := filepath.Join(sockDir, "d.sock")
-	// The Linux default backend looks for a firecracker binary when it is
-	// selected and boots nothing until a sandbox launches, so a file of that
-	// name is enough for a daemon that only answers review prepare.
-	bin := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "firecracker"), []byte("#!/bin/sh\nexit 1\n"), 0o755)) //nolint:gosec // a stand-in executable
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	var out, logs bytes.Buffer
 	exited := make(chan int, 1)
 	go func() {
 		exited <- run([]string{
 			"--socket", socket, "--host-root", hostRoot, "--repo-root", repoRoot,
+			// The container backend needs no /dev/kvm and no VMM binary to be
+			// selected, and boots nothing until a sandbox launches, so this
+			// runs on every Linux CI host.
+			"--backend", "container", "--acknowledge-reduced-isolation",
 			"--work-dir", t.TempDir(), "--idle-grace", "3s",
 		}, &out, &logs)
 	}()
