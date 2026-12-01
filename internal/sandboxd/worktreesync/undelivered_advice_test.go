@@ -1,6 +1,7 @@
 package worktreesync
 
 import (
+	"fmt"
 	"io/fs"
 	"testing"
 
@@ -79,6 +80,30 @@ func TestUndeliveredAdvice_ALinkReadBackAsAFileNamesADifferentKindOfEntry(t *tes
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "link.txt (stale content)")
 	assert.Contains(t, err.Error(), "different kinds of entry, such as a link and a file")
+}
+
+// The message names a few paths and counts the rest. The advice covers every
+// path, so a kind found only among the counted ones is still advised on.
+func TestUndeliveredAdvice_CoversPathsTheMessageOnlyCounts(t *testing.T) {
+	plan := Plan{}
+	intended, actual := Manifest{}, Manifest{}
+	for i := range maxNamedUndelivered {
+		path := fmt.Sprintf("a%02d.txt", i)
+		plan.Update = append(plan.Update, path)
+		intended[path] = Entry{Hash: "aaaa"}
+	}
+	plan.Update = append(plan.Update, "z.txt")
+	intended["z.txt"] = Entry{Hash: "aaaa"}
+	actual["z.txt"] = Entry{Hash: "bbbb"}
+
+	err := VerifyDelivery(plan, intended, actual)
+
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "z.txt", "the stale path is only counted")
+	assert.Contains(t, err.Error(), "(and 1 more)")
+	for _, cause := range append(append([]string{}, pathCauses...), contentCauses...) {
+		assert.Contains(t, err.Error(), cause)
+	}
 }
 
 // What was verified is still stated, with the way on.
