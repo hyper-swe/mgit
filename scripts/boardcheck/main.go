@@ -18,7 +18,7 @@
 // contract is a text format anyone can reproduce by hand —
 //
 //	git log --no-merges \
-//	  --format='%h%x09%s%x09%(trailers:key=Refs,valueonly,separator=%x2C)%x09%(trailers:key=Stays-Open,valueonly,separator=%x2C)' \
+//	  --format='%h%x09%s%x09%(trailers:key=Refs,valueonly,separator=%x2C)%x09%(trailers:key=Stays-Open,valueonly,separator=%x1E)' \
 //	  "$(git log -1 --format=%H -- .mtix/tasks.json)^..HEAD" | boardcheck -board .mtix/tasks.json
 //
 // The window starts at the board commit's PARENT: the board commit is the
@@ -237,11 +237,18 @@ func parseIDs(s string) []string {
 	return ids
 }
 
-// parseStaysOpen reads "MGIT-x — reason" values (comma-joined when a commit
-// carries several).
+// staysOpenSeparator joins the Stays-Open values of one commit in the log the
+// workflow pipes in (%x1E in its format). A reason is free text and may hold
+// commas, so the separator is a control character no reason is written with.
+// Refs: MGIT-265
+const staysOpenSeparator = "\x1e"
+
+// parseStaysOpen reads "MGIT-x — reason" values, one per trailer, joined by
+// staysOpenSeparator when a commit carries several. Everything after the id is
+// that ticket's reason.
 func parseStaysOpen(s string) map[string]string {
 	ack := map[string]string{}
-	for _, p := range strings.Split(s, ",") {
+	for _, p := range strings.Split(s, staysOpenSeparator) {
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
