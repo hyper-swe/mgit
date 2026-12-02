@@ -305,10 +305,7 @@ func run(args []string, out, logSink io.Writer) int {
 		}
 		// A review guest whose mapping names an egress policy goes behind the
 		// same host stack; without one, such a review refuses. Refs: MGIT-344
-		if reviewSvc != nil && egressWired.Review != nil {
-			reviewCfg.Egress = egressWired.Review
-			reviewSvc.WithRunner(reviewCfg)
-		}
+		serveReviewEgress(reviewSvc, reviewCfg, egressWired)
 
 		// Wire the egress-policy verbs (MGIT-72): change a sandbox's allowlist
 		// without relaunching it. The enforcer differs by backend — the
