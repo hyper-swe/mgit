@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/model"
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
 	"github.com/hyper-swe/mgit/internal/store/index"
 	"github.com/hyper-swe/mgit/internal/store/lock"
+	"github.com/hyper-swe/mgit/internal/store/publish"
 )
 
 // WorktreeService orchestrates worktree lifecycle with task binding.
@@ -29,7 +31,8 @@ type WorktreeService struct {
 	// middleware, unit tests), which must NOT re-acquire it: flock is
 	// per-open-file-description, so a second acquire inside the same process
 	// would block on itself. Refs: MGIT-120, ADR-009
-	locker *lock.Guarder
+	locker           *lock.Guarder
+	publishDirectory func(stage, dest string) error
 }
 
 // NewWorktreeService creates a WorktreeService with injected dependencies. The
@@ -37,10 +40,11 @@ type WorktreeService struct {
 // (MGIT-17).
 func NewWorktreeService(idx *index.Store, branch *BranchService, wt *gitstore.WorktreeStore, clock func() time.Time) *WorktreeService {
 	return &WorktreeService{
-		indexStore: idx,
-		branch:     branch,
-		worktree:   wt,
-		clock:      clock,
+		publishDirectory: publish.Directory,
+		indexStore:       idx,
+		branch:           branch,
+		worktree:         wt,
+		clock:            clock,
 	}
 }
 
@@ -124,6 +128,18 @@ func (s *WorktreeService) claim(ctx context.Context, opts model.WorktreeAddOptio
 		// Resolve+pin the fork-base so a later base resync cannot shift it. A
 		// NEW task forks from git's committed tree unless the caller opts into
 		// capturing uncommitted state (MGIT-283, ADR-008 §2 as amended).
+		if path, err := filepath.Abs(opts.Path); err == nil {
+			if parent, e := filepath.EvalSymlinks(filepath.Dir(path)); e == nil {
+				path = filepath.Join(parent, filepath.Base(path))
+			}
+			reservation, e := s.indexStore.PendingWorktree(ctx, path, opts.TaskID, branchName)
+			if e != nil {
+				return e
+			}
+			if reservation != nil {
+				return fmt.Errorf("worktree publication pending for task %s", reservation.Task)
+			}
+		}
 		var report forkReport
 		forkBase, err := s.resolveForkBase(ctx, opts, branchName, &report)
 		if err != nil {
