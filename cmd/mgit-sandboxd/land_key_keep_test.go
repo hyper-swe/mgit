@@ -21,13 +21,13 @@ func TestLoadOrGenerateAttestor_ExistingKeyIsNotReplaced(t *testing.T) {
 
 	_, err := loadOrGenerateAttestor(hostRoot, clock, testLogger())
 	require.NoError(t, err)
-	first, err := os.ReadFile(key)
+	first, err := os.ReadFile(key) //nolint:gosec // G304: fixed key path inside this test-owned temp host root
 	require.NoError(t, err)
 	require.NotEmpty(t, first, "the first call must write a key")
 
 	_, err = loadOrGenerateAttestor(hostRoot, clock, testLogger())
 	require.NoError(t, err)
-	second, err := os.ReadFile(key)
+	second, err := os.ReadFile(key) //nolint:gosec // G304: fixed key path inside this test-owned temp host root
 	require.NoError(t, err)
 	require.True(t, bytes.Equal(first, second), "the second call replaced the existing key")
 }
