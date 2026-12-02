@@ -51,6 +51,30 @@ func TestCeilingManager_ForwardsTheBackendsOptionalChecks(t *testing.T) {
 	assert.NoError(t, plain.CheckWorktreeLayout("/w"), "a backend without the check has no objection")
 }
 
+// bootCheckingManager is a backend that judges a guest base before it boots.
+type bootCheckingManager struct {
+	launchingManager
+	bootErr error
+}
+
+func (m *bootCheckingManager) CheckBootImage(string) error { return m.bootErr }
+
+// The guest base question is forwarded too, or the daemon never asks it.
+// Refs: FEAT-3.347.12, MGIT-251
+func TestCeilingManager_ForwardsTheBootImageCheck(t *testing.T) {
+	cannot := errors.New("this backend cannot boot that base")
+	ask := func(mgr model.SandboxManager) error {
+		checker, ok := mgr.(interface{ CheckBootImage(string) error })
+		require.True(t, ok, "the wrapper answers the boot-image question")
+		return checker.CheckBootImage("base@sha256:abc")
+	}
+
+	checked := &bootCheckingManager{launchingManager: launchingManager{fakeManager: *newFakeManager()}, bootErr: cannot}
+	assert.ErrorIs(t, ask(NewCeilingManager(checked, 2, 0, 0)), cannot, "with the backend's own answer")
+	assert.NoError(t, ask(NewCeilingManager(&launchingManager{fakeManager: *newFakeManager()}, 2, 0, 0)),
+		"a backend without the check has no objection")
+}
+
 // The case list comes from the SERVICE's source, which the wrapper does not
 // control: every optional extension the service type-asserts on its manager
 // must be one the wrapper forwards, so the next extension cannot be added to
@@ -64,6 +88,7 @@ func TestCeilingManager_ForwardsEveryExtensionTheServiceAsksFor(t *testing.T) {
 		"WorktreeSyncer":        reflect.TypeOf((*model.WorktreeSyncer)(nil)).Elem(),
 		"NetworkModeEnforcer":   reflect.TypeOf((*model.NetworkModeEnforcer)(nil)).Elem(),
 		"WorktreeLayoutChecker": reflect.TypeOf((*model.WorktreeLayoutChecker)(nil)).Elem(),
+		"BootImageChecker":      reflect.TypeOf((*model.BootImageChecker)(nil)).Elem(),
 	}
 	files, err := filepath.Glob(filepath.Join("..", "service", "*.go"))
 	require.NoError(t, err)
