@@ -39,4 +39,15 @@ func TestLoadOrGenerateAttestor_ReturnedAttestorSignsWithTheStoredKey(t *testing
 	require.NoError(t, err)
 	require.NoError(t, first.Verify(context.Background(), fromStored), "the loader's attestor must verify what the stored key signed")
 	require.Equal(t, fromFirst.KeyID, fromStored.KeyID, "both must sign under the same key id")
+
+	// The first call above generated the key. The key file exists now, so this call takes the load branch, and the
+	// attestor it returns is held to the same stored key.
+	loaded, err := loadOrGenerateAttestor(hostRoot, clock, testLogger())
+	require.NoError(t, err)
+
+	fromLoaded, err := loaded.Attest(context.Background(), subject)
+	require.NoError(t, err)
+	require.NoError(t, stored.Verify(context.Background(), fromLoaded), "the stored key must verify what a loading attestor signed")
+	require.NoError(t, loaded.Verify(context.Background(), fromStored), "a loading attestor must verify what the stored key signed")
+	require.Equal(t, fromStored.KeyID, fromLoaded.KeyID, "a loading attestor must sign under the stored key id")
 }
