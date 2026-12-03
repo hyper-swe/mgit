@@ -59,7 +59,19 @@ func reviewSealWith(args []string, stderr io.Writer, chown func(path string, uid
 		fmt.Fprintln(stderr, "review-seal:", err)
 		return 1
 	}
-	if err := sealLease(fs.Arg(0), *gid, chown); err != nil {
+	if onReadOnlyShare(fs.Arg(0)) {
+		// The host delivered this lease on a read-only share and sealed it
+		// there: nothing here can be changed, so the guest only checks the
+		// shape and, below, the owner and the modes the host set.
+		if *gid <= 0 {
+			fmt.Fprintln(stderr, "review-seal: the reviewer's group id must be above zero")
+			return 1
+		}
+		if _, err := leaseFiles(fs.Arg(0)); err != nil {
+			fmt.Fprintln(stderr, "review-seal:", err)
+			return 1
+		}
+	} else if err := sealLease(fs.Arg(0), *gid, chown); err != nil {
 		fmt.Fprintln(stderr, "review-seal:", err)
 		return 1
 	}
@@ -78,25 +90,9 @@ func sealLease(dir string, gid int, chown func(path string, uid, gid int) error)
 	if gid <= 0 {
 		return errors.New("the reviewer's group id must be above zero")
 	}
-	fi, err := os.Lstat(dir)
-	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
-		return errors.New("the lease is not a directory")
-	}
-	ents, err := os.ReadDir(dir)
-	if err != nil || len(ents) == 0 || len(ents) > 9 {
-		return errors.New("the lease must hold a few regular files")
-	}
-	var files []string
-	for _, e := range ents {
-		if isLostAndFound(dir, e) {
-			continue
-		}
-		p := filepath.Join(dir, e.Name())
-		fi, err := os.Lstat(p)
-		if err != nil || !fi.Mode().IsRegular() {
-			return fmt.Errorf("%s is not a regular file", e.Name())
-		}
-		files = append(files, p)
+	files, err := leaseFiles(dir)
+	if err != nil {
+		return err
 	}
 	for _, p := range files {
 		if err := chown(p, 0, gid); err != nil {
@@ -110,6 +106,32 @@ func sealLease(dir string, gid int, chown func(path string, uid, gid int) error)
 		return err
 	}
 	return os.Chmod(dir, 0o750) //nolint:gosec // group may enter and read; nobody but root may write
+}
+
+// leaseFiles checks the lease has the expected shape (a real directory holding
+// a few regular files) and lists the files to seal.
+func leaseFiles(dir string) ([]string, error) {
+	fi, err := os.Lstat(dir)
+	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("the lease is not a directory")
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil || len(ents) == 0 || len(ents) > 9 {
+		return nil, errors.New("the lease must hold a few regular files")
+	}
+	var files []string
+	for _, e := range ents {
+		if isLostAndFound(dir, e) {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		fi, err := os.Lstat(p)
+		if err != nil || !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is not a regular file", e.Name())
+		}
+		files = append(files, p)
+	}
+	return files, nil
 }
 
 // verifySealed checks the owner and the mode of the directory and of every file in it.
@@ -154,6 +176,10 @@ func hasMode(path string, want os.FileMode) error {
 // lostFoundRootOwned says whether a lost+found is owned by uid 0. It is a
 // variable so the rule can be tested by a user who cannot make a root-owned one.
 var lostFoundRootOwned = isRootOwned
+
+// onReadOnlyShare says whether the lease directory is on a read-only mount.
+// It is a variable so the rule is testable by a user who cannot mount.
+var onReadOnlyShare = isReadOnlyMount
 
 // isLostAndFound reports whether e is the directory a filesystem keeps at its
 // root: named exactly lost+found, a real directory (not a link), empty, and
