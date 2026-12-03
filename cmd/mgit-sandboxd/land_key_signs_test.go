@@ -8,10 +8,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/sandboxd/attest"
 )
 
 // The attestor the loader returns signs with the key that is stored, not only a key file that is left alone.
-// An attestation issued by the first attestor must verify with the attestor a later call returns on the same host
+// An attestation issued by the loader's attestor must verify with a service built from the key file on the same host
 // root, and the other way round. A loader that left the key file alone but returned a service over a fresh,
 // unstored key would sign with a key nothing could check after a restart.
 func TestLoadOrGenerateAttestor_ReturnedAttestorSignsWithTheStoredKey(t *testing.T) {
@@ -25,15 +26,17 @@ func TestLoadOrGenerateAttestor_ReturnedAttestorSignsWithTheStoredKey(t *testing
 
 	first, err := loadOrGenerateAttestor(hostRoot, clock, testLogger())
 	require.NoError(t, err)
-	second, err := loadOrGenerateAttestor(hostRoot, clock, testLogger())
+	// The second attestor is built straight from the key file on the host root, the way a restarted daemon would
+	// read it, so it holds the stored key and nothing the first attestor made in memory.
+	stored, err := attest.NewService(hostRoot, clock)
 	require.NoError(t, err)
 
 	fromFirst, err := first.Attest(context.Background(), subject)
 	require.NoError(t, err)
-	require.NoError(t, second.Verify(context.Background(), fromFirst), "a later attestor must verify what the first one signed")
+	require.NoError(t, stored.Verify(context.Background(), fromFirst), "the stored key must verify what the loader's attestor signed")
 
-	fromSecond, err := second.Attest(context.Background(), subject)
+	fromStored, err := stored.Attest(context.Background(), subject)
 	require.NoError(t, err)
-	require.NoError(t, first.Verify(context.Background(), fromSecond), "the first attestor must verify what a later one signed")
-	require.Equal(t, fromFirst.KeyID, fromSecond.KeyID, "both attestors must sign under the same key id")
+	require.NoError(t, first.Verify(context.Background(), fromStored), "the loader's attestor must verify what the stored key signed")
+	require.Equal(t, fromFirst.KeyID, fromStored.KeyID, "both must sign under the same key id")
 }
