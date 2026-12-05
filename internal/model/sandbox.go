@@ -35,6 +35,11 @@ const (
 	// Linux, Hypervisor.framework on macOS/arm64), opt-in at build time
 	// via the "libkrun" tag. Refs: ADR-010
 	BackendLibkrun = "libkrun"
+	// LibkrunReviewerUID is the user id of the reviewer in a libkrun review
+	// guest. It is never the daemon's own: the reviewer reads the composed
+	// base through the daemon's group and owns none of it.
+	// Refs: FEAT-3.347.1.13
+	LibkrunReviewerUID = 64999
 	// BackendContainer is the reduced-isolation fallback, permitted only
 	// with explicit acknowledgment recorded in the audit trail.
 	BackendContainer = "container"

@@ -11,11 +11,12 @@ import (
 	"github.com/hyper-swe/mgit/internal/reviewbind"
 )
 
-// A libkrun review guest shares the composed base from the host, and the files
-// in it keep the host user's ids and carry no permission for others. The
-// reviewer therefore runs as the daemon user's own uid and gid. The share is
-// read-only on the host side, which is what protects the base. A daemon that
-// runs as root never hands id 0 to the reviewer. Refs: FEAT-3.347.1.13
+// A libkrun review guest shares the composed base from the host. The reviewer
+// is a user of its own, never the daemon's, in the daemon's group: the base
+// grants that group read and search, and the reviewer owns nothing it reads.
+// Where no such identity exists (a root daemon, the root group, a daemon that
+// already runs under the reviewer's id) the default stays, which cannot enter
+// the base. Refs: FEAT-3.347.1.13
 func TestReviewRunnerConfig_ReviewerIdentity(t *testing.T) {
 	cases := []struct {
 		name             string
@@ -23,10 +24,11 @@ func TestReviewRunnerConfig_ReviewerIdentity(t *testing.T) {
 		hostUID, hostGID int
 		wantUID, wantGID int // zero means the unprivileged default
 	}{
-		{"libkrun takes the daemon user's ids", model.BackendLibkrun, 1000, 1001, 1000, 1001},
+		{"libkrun takes the reviewer id and the daemon group", model.BackendLibkrun, 1000, 1001, model.LibkrunReviewerUID, 1001},
 		{"libkrun under root keeps the default", model.BackendLibkrun, 0, 0, 0, 0},
 		{"libkrun under root with another group keeps the default", model.BackendLibkrun, 0, 1001, 0, 0},
-		{"libkrun with the root group takes the uid only", model.BackendLibkrun, 1000, 0, 1000, 0},
+		{"libkrun with the root group keeps the default", model.BackendLibkrun, 1000, 0, 0, 0},
+		{"a daemon under the reviewer id keeps the default", model.BackendLibkrun, model.LibkrunReviewerUID, 1001, 0, 0},
 		{"a host without numeric ids keeps the default", model.BackendLibkrun, -1, -1, 0, 0},
 		{"a launch-time image backend keeps the default", model.BackendKVM, 1000, 1001, 0, 0},
 		{"the container fallback keeps the default", model.BackendContainer, 1000, 1001, 0, 0},
@@ -50,26 +52,28 @@ func TestReviewRunnerConfig_ReviewerIdentity(t *testing.T) {
 	}
 }
 
-// A libkrun daemon that runs as root cannot give the reviewer the owner's id,
-// so a review there cannot enter a host-owned base. The daemon says so when it
-// starts. Refs: FEAT-3.347.1.13
-func TestReviewRunnerConfig_ARootDaemonSaysTheReviewerCannotOwnTheBase(t *testing.T) {
+// A libkrun daemon that has no reviewer identity to give cannot run a review
+// on a host-owned base. It says so, and why, when it starts.
+// Refs: FEAT-3.347.1.13
+func TestReviewRunnerConfig_SaysWhyTheReviewerCannotEnterTheBase(t *testing.T) {
 	for _, c := range []struct {
-		backend string
-		hostUID int
-		warns   bool
+		backend          string
+		hostUID, hostGID int
+		says             string // empty means nothing is said
 	}{
-		{model.BackendLibkrun, 0, true},
-		{model.BackendLibkrun, 1000, false},
-		{model.BackendKVM, 0, false},
+		{model.BackendLibkrun, 0, 0, "runs as root"},
+		{model.BackendLibkrun, 1000, 0, "root group"},
+		{model.BackendLibkrun, model.LibkrunReviewerUID, 1000, "already runs under the reviewer's id"},
+		{model.BackendLibkrun, 1000, 1000, ""},
+		{model.BackendKVM, 0, 0, ""},
 	} {
 		var logs bytes.Buffer
 		logger := slog.New(slog.NewTextHandler(&logs, nil))
-		if _, err := reviewRunnerConfig(nil, c.backend, c.hostUID, c.hostUID, -1, "", logger); err != nil {
+		if _, err := reviewRunnerConfig(nil, c.backend, c.hostUID, c.hostGID, -1, "", logger); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Contains(logs.String(), "runs as root"); got != c.warns {
-			t.Errorf("backend %s uid %d: warned = %v, want %v (%q)", c.backend, c.hostUID, got, c.warns, logs.String())
+		if c.says == "" && logs.Len() != 0 || !strings.Contains(logs.String(), c.says) {
+			t.Errorf("backend %s ids %d:%d: log %q, want %q", c.backend, c.hostUID, c.hostGID, logs.String(), c.says)
 		}
 	}
 }
