@@ -102,7 +102,7 @@ func TestProvision_LaunchesTheLeaseDirWithNoNetworkAndNoRepo(t *testing.T) {
 	o := m.launched[0]
 	if o.CPUs != ReviewCPUs || o.MemoryMB != ReviewMemoryMB || o.CPUs <= 0 || o.MemoryMB <= 0 ||
 		o.WorktreePath != s.Lease.Dir() || o.ImageRef != s.Lease.Image() ||
-		o.Network.Mode != model.NetworkModeNone || !o.NoGuestRepo || o.ConfineAgent || len(o.PublishPorts) != 0 {
+		o.Network.Mode != model.NetworkModeNone || !o.NoGuestRepo || !o.ReviewLease || o.ConfineAgent || len(o.PublishPorts) != 0 {
 		t.Fatalf("launch options %+v", o)
 	}
 }

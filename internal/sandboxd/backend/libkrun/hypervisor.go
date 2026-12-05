@@ -206,6 +206,14 @@ func deliverWorktree(cfg microvm.VMConfig) (string, error) {
 			model.ErrSandboxBackendUnavailable)
 	}
 	stagingDir := filepath.Join(cfg.StateDir, stagingDirName)
+	if cfg.ReviewLease {
+		// A review lease is delivered as its own files: no private store, so
+		// the sealed lease the guest checks is the lease and nothing else.
+		if err := staging.BuildFilesOnly(cfg.WorktreePath, stagingDir); err != nil {
+			return "", fmt.Errorf("libkrun worktree quarantine: %w", err)
+		}
+		return stagingDir, nil
+	}
 	if err := staging.BuildForGuest(cfg.WorktreePath, cfg.PrivateStorePath, stagingDir, cfg.GuestRepo()); err != nil {
 		return "", fmt.Errorf("libkrun worktree quarantine: %w", err)
 	}
