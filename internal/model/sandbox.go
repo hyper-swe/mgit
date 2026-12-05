@@ -259,6 +259,13 @@ type SandboxLaunchOptions struct {
 	// given a fresh one: the delivered files as a single base commit, with
 	// none of the host's history (FEAT-6.114.1).
 	NoGuestRepo bool `json:"no_guest_repo,omitempty"`
+	// ReviewLease marks the worktree as a sealed review lease: the delivered
+	// tree is the lease's own files, with no private store laid in, because
+	// the review guest commits nothing and the in-guest seal takes only
+	// regular files. It is set inside the daemon by the review launch and is
+	// not part of the control-protocol request, so no client can send it and
+	// the wire shape is unchanged. Refs: FEAT-3.347.1.11
+	ReviewLease bool `json:"-"`
 }
 
 // Validate checks launch options: task binding, worktree path,

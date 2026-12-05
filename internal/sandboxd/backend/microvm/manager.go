@@ -103,6 +103,9 @@ type VMConfig struct {
 	// delivered files are also given to the guest as one base commit with no
 	// host history (FEAT-6.114.1).
 	NoGuestRepo bool
+	// ReviewLease: the worktree is a sealed review lease and is delivered as
+	// its own files, with no private store laid in (FEAT-3.347.1.11).
+	ReviewLease bool
 	WorktreeTag string // mount tag
 	// AttachNIC is DERIVED (NetworkMode != none), not authoritative — it is a
 	// convenience for backends whose "no device" default is fail-CLOSED (vzf,
@@ -536,6 +539,7 @@ func vmConfig(id, stateDir string, opts model.SandboxLaunchOptions, images Image
 		BalloonEnabled:   true,
 		PublishPorts:     guestPublishPorts(opts.PublishPorts),
 		NoGuestRepo:      opts.NoGuestRepo,
+		ReviewLease:      opts.ReviewLease,
 	}
 }
 
