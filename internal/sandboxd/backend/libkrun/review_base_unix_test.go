@@ -4,6 +4,7 @@ package libkrun
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/hyper-swe/mgit/internal/model"
@@ -18,6 +19,13 @@ func TestCreateVM_AReviewLaunchGrantsTheDaemonGroupTheBase(t *testing.T) {
 	for _, review := range []bool{true, false} {
 		cfg := vmCfg(t, model.NetworkModeNone)
 		cfg.ReviewLease, cfg.NoGuestRepo, cfg.WorktreePath = review, true, t.TempDir()
+		// A review lease is two files, delivered through private staging.
+		cfg.PrivateStorePath = t.TempDir()
+		for _, name := range []string{"attestation.json", "evidence.json"} {
+			if err := os.WriteFile(filepath.Join(cfg.WorktreePath, name), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := os.Chmod(cfg.RootfsPath, 0o700); err != nil { //nolint:gosec // G302: a directory, owner only
 			t.Fatal(err)
 		}
