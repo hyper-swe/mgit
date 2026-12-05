@@ -47,6 +47,11 @@ type vmSpec struct {
 	// mount it from the boot tokens carried in ExecEnv.
 	WorktreePath string `json:"worktree_path,omitempty"`
 	WorktreeTag  string `json:"worktree_tag,omitempty"`
+	// ReviewLease marks a review launch: every share it gets is added
+	// read-only, whatever RootReadOnly says. A share is a host directory the
+	// guest reaches live, and a review guest is given nothing it can write.
+	// Refs: FEAT-3.347.1.14.1
+	ReviewLease bool `json:"review_lease,omitempty"`
 	// VsockEnabled wires the control-plane vsock ports (exec/land/notify)
 	// to per-VM unix socket paths under StateDir.
 	VsockEnabled bool `json:"vsock_enabled"`
