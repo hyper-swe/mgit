@@ -522,6 +522,9 @@ func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(wt, "evidence.json"), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(wt, "attestation.json"), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
 		priv := t.TempDir()
 		if err := os.WriteFile(filepath.Join(priv, "HEAD"), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
@@ -532,6 +535,9 @@ func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("review=%v: %v", review, err)
+		}
+		if review {
+			t.Cleanup(func() { _ = os.Chmod(got, 0700) })
 		}
 		if _, err := os.Stat(filepath.Join(got, "evidence.json")); err != nil {
 			t.Fatalf("review=%v: the lease file is missing from the share: %v", review, err)

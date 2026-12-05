@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 
 	"github.com/hyper-swe/mgit/internal/reviewlaunch"
 )
@@ -44,6 +45,9 @@ func reviewSealWith(args []string, stderr io.Writer, chown func(path string, uid
 	fs := flag.NewFlagSet("review-seal", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	gid := fs.Int("gid", 0, "the reviewer's group id (above zero)")
+	delivery := fs.String("delivery", "launch-image", "how the host delivered the lease")
+	reviewerUID := fs.Int("uid", -1, "reviewer user id")
+	ownerUID := fs.Int("owner-uid", -1, "host lease owner user id")
 	evidence := fs.String("evidence-sha256", "", "the sha256 the attestation names for evidence.json")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -59,19 +63,19 @@ func reviewSealWith(args []string, stderr io.Writer, chown func(path string, uid
 		fmt.Fprintln(stderr, "review-seal:", err)
 		return 1
 	}
-	if onReadOnlyShare(fs.Arg(0)) {
-		// The host delivered this lease on a read-only share and sealed it
-		// there: nothing here can be changed, so the guest only checks the
-		// shape and, below, the owner and the modes the host set.
-		if *gid <= 0 {
-			fmt.Fprintln(stderr, "review-seal: the reviewer's group id must be above zero")
-			return 1
-		}
-		if _, err := leaseFiles(fs.Arg(0)); err != nil {
+	switch *delivery {
+	case "readonly-copy":
+		if err := checkReadonlyCopy(fs.Arg(0), *reviewerUID, *ownerUID, *gid, copyOwner, probeCopy); err != nil {
 			fmt.Fprintln(stderr, "review-seal:", err)
 			return 1
 		}
-	} else if err := sealLease(fs.Arg(0), *gid, chown); err != nil {
+		return 0
+	case "launch-image":
+	default:
+		fmt.Fprintln(stderr, "review-seal: unknown lease delivery")
+		return 2
+	}
+	if err := sealLease(fs.Arg(0), *gid, chown); err != nil {
 		fmt.Fprintln(stderr, "review-seal:", err)
 		return 1
 	}
@@ -177,9 +181,59 @@ func hasMode(path string, want os.FileMode) error {
 // variable so the rule can be tested by a user who cannot make a root-owned one.
 var lostFoundRootOwned = isRootOwned
 
-// onReadOnlyShare says whether the lease directory is on a read-only mount.
-// It is a variable so the rule is testable by a user who cannot mount.
-var onReadOnlyShare = isReadOnlyMount
+// checkReadonlyCopy never adjusts the staged lease. Its two regular files
+// and their directory must already have exactly the declared owner and modes.
+func checkReadonlyCopy(dir string, reviewer, owner, gid int, ownership func(string, int, int) error, probe func(string) error) error {
+	if reviewer <= 0 || owner < 0 || reviewer == owner || gid <= 0 {
+		return errors.New("the read-only lease requires a distinct reviewer and a known owner and group")
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return errors.New("expected a real lease directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) != 2 || entries[0].Name() != "attestation.json" || entries[1].Name() != "evidence.json" {
+		return errors.New("the read-only lease must contain only attestation.json and evidence.json")
+	}
+	check := func(p string, mode os.FileMode) error {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if fi.Mode() != mode {
+			return fmt.Errorf("unexpected mode on %s", filepath.Base(p))
+		}
+		return ownership(p, owner, gid)
+	}
+	if err := check(dir, os.ModeDir|0550); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := check(filepath.Join(dir, e.Name()), 0440); err != nil {
+			return err
+		}
+	}
+	if err := probe(dir); !errors.Is(err, syscall.EROFS) {
+		if err != nil {
+			return fmt.Errorf("cannot confirm read-only delivery: %w", err)
+		}
+		return errors.New("the delivered lease is writable")
+	}
+	return nil
+}
+
+func probeCopy(dir string) error {
+	f, err := os.OpenFile(filepath.Join(dir, ".review-seal-probe"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) //nolint:gosec // fixed name in a validated staged lease
+	if err != nil {
+		return err
+	}
+	// Successful creation always means refusal, irrespective of close errors.
+	_ = f.Close()
+	return nil
+}
 
 // isLostAndFound reports whether e is the directory a filesystem keeps at its
 // root: named exactly lost+found, a real directory (not a link), empty, and

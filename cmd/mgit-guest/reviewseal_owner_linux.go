@@ -11,29 +11,19 @@ import (
 // ownedByRootWithGroup reports an error unless path is owned by uid 0 with the
 // given group, which is what a seal that held looks like from the outside.
 func ownedByRootWithGroup(path string, gid int) error {
+	return copyOwner(path, 0, gid)
+}
+
+func copyOwner(path string, uid, gid int) error {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok || st.Uid != 0 || int(st.Gid) != gid {
-		return fmt.Errorf("%s is not owned by root with group %d", path, gid)
+	if !ok || int(st.Uid) != uid || int(st.Gid) != gid {
+		return fmt.Errorf("%s is not owned by uid %d with group %d", path, uid, gid)
 	}
 	return nil
-}
-
-// stRdonly is ST_RDONLY, the statfs flag for a read-only mount (the Linux ABI value).
-const stRdonly = 1
-
-// isReadOnlyMount reports whether path is on a filesystem mounted read-only.
-// The mount flag is the kernel's: the host enforces it for a read-only share,
-// and a guest cannot clear it without a privilege the seal does not use.
-func isReadOnlyMount(path string) bool {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(path, &st); err != nil {
-		return false
-	}
-	return st.Flags&stRdonly != 0
 }
 
 // isRootOwned reports whether path is owned by uid 0.

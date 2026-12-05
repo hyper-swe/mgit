@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"os"
+	"strconv"
+	"syscall"
 	"testing"
 )
 
@@ -17,13 +19,16 @@ func TestReviewSeal_OnARealReadOnlyMountVerifiesAndChangesNothing(t *testing.T) 
 	if d == "" {
 		t.Skip("MGIT_TEST_RDONLY_LEASE is not set: needs a read-only mount holding a sealed lease (run by the box script)")
 	}
-	if !isReadOnlyMount(d) {
-		t.Fatalf("%s is not on a read-only mount", d)
+	fi, err := os.Lstat(d)
+	if err != nil {
+		t.Fatal(err)
 	}
+	st := fi.Sys().(*syscall.Stat_t)
+	args := append([]string{"--delivery", "readonly-copy", "--uid", strconv.Itoa(int(st.Uid) + 1), "--owner-uid", strconv.Itoa(int(st.Uid))}, sealArgs(d, int(st.Gid))...)
 	changed := false
 	chown := func(string, int, int) error { changed = true; return nil }
 	var e bytes.Buffer
-	code := reviewSealWith(sealArgs(d, 5), &e, chown, func(string, int) error { return nil })
+	code := reviewSealWith(args, &e, chown, func(string, int) error { return nil })
 	if code != 0 || changed {
 		t.Fatalf("exit %d, changed=%v: %s", code, changed, e.String())
 	}

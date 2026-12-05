@@ -1,79 +1,74 @@
 package main
 
 import (
-	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 )
 
-func sharedReadOnly(t *testing.T, ro bool) {
+func sealedCopyFixture(t *testing.T) string {
 	t.Helper()
-	was := onReadOnlyShare
-	onReadOnlyShare = func(string) bool { return ro }
-	t.Cleanup(func() { onReadOnlyShare = was })
-}
-
-// On a read-only share (libkrun delivers the lease that way) the host has
-// already set the owner and the modes, and the guest can change nothing: every
-// ownership change fails with EROFS. The guest step then verifies what is
-// there, so a lease the host sealed is accepted and the run goes on. Only the
-// ownership change is injected here; the mode change is shown on a real
-// read-only mount (reviewseal_rdonly_mount_linux_test.go).
-func TestReviewSeal_AcceptsALeaseTheHostAlreadySealedOnAReadOnlyShare(t *testing.T) {
-	d := lease(t)
-	sealedModes(t, d)
-	sharedReadOnly(t, true)
-	changed := false
-	readOnly := func(string, int, int) error { changed = true; return syscall.EROFS }
-	sealedByHost := func(string, int) error { return nil } // the owner check reads root:gid
-	var e bytes.Buffer
-	if code := reviewSealWith(sealArgs(d, 5), &e, readOnly, sealedByHost); code != 0 {
-		t.Fatalf("a lease the host sealed is refused on a read-only share (exit %d): %s", code, e.String())
-	}
-	if changed {
-		t.Fatal("the guest tried to change a lease on a read-only share")
-	}
-}
-
-// Verifying is not trusting: on a read-only share a lease the host did NOT seal
-// (wrong owner, or modes the reviewer could write through) is still refused.
-func TestReviewSeal_ARequiredStateOnAReadOnlyShareIsStillChecked(t *testing.T) {
-	sharedReadOnly(t, true)
-	noChange := func(string, int, int) error { t.Fatal("changed a read-only lease"); return nil }
-	owner := func(string, int) error { return nil }
-
-	d := lease(t) // modes as the host leaves them before the seal: not sealed
-	var e bytes.Buffer
-	if code := reviewSealWith(sealArgs(d, 5), &e, noChange, owner); code != 1 {
-		t.Fatalf("an unsealed lease on a read-only share was accepted (exit %d)", code)
-	}
-
-	sealed := lease(t)
-	sealedModes(t, sealed)
-	notRoot := func(string, int) error { return syscall.EPERM }
-	if code := reviewSealWith(sealArgs(sealed, 5), &e, noChange, notRoot); code != 1 {
-		t.Fatalf("a lease with the wrong owner was accepted (exit %d)", code)
-	}
-
-	if err := os.Mkdir(filepath.Join(sealed, "extra"), 0o700); err != nil {
+	dir := lease(t)
+	sealedModes(t, dir)
+	if err := os.Chmod(dir, 0550); err != nil {
 		t.Fatal(err)
 	}
-	if code := reviewSealWith(sealArgs(sealed, 5), &e, noChange, owner); code != 1 {
-		t.Fatalf("a lease with a directory in it was accepted (exit %d)", code)
-	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+	return dir
 }
 
-// A block-image guest is not on a read-only share: it still changes the owner
-// and the modes, and a change that fails is still a failure.
-func TestReviewSeal_AFailedChangeOffAReadOnlyShareIsStillAFailure(t *testing.T) {
-	d := lease(t)
-	sealedModes(t, d)
-	sharedReadOnly(t, false)
-	readOnly := func(string, int, int) error { return syscall.EROFS }
-	var e bytes.Buffer
-	if code := reviewSealWith(sealArgs(d, 5), &e, readOnly, func(string, int) error { return nil }); code != 1 {
-		t.Fatalf("a failed ownership change was accepted (exit %d)", code)
+func TestReadonlyCopyRequiresExactShapeOwnershipAndReadOnlyError(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		owner, reviewer int
+		change          string
+		probe           error
+		pass, wantProbe bool
+	}{
+		{"sealed", 11, 12, "", syscall.EROFS, true, true},
+		{"created", 11, 12, "", nil, false, true},
+		{"permission denied", 11, 12, "", syscall.EACCES, false, true},
+		{"existing probe", 11, 12, "", syscall.EEXIST, false, true},
+		{"same owner", 11, 11, "", syscall.EROFS, false, false},
+		{"wrong owner", 11, 12, "owner", syscall.EROFS, false, false},
+		{"wrong file mode", 11, 12, "file", syscall.EROFS, false, false},
+		{"others may enter", 11, 12, "dir", syscall.EROFS, false, false},
+		{"extra entry", 11, 12, "extra", syscall.EROFS, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := sealedCopyFixture(t)
+			var err error
+			switch tc.change {
+			case "file":
+				err = os.Chmod(filepath.Join(dir, "attestation.json"), 0640)
+			case "dir":
+				err = os.Chmod(dir, 0551)
+			case "extra":
+				if err = os.Chmod(dir, 0700); err == nil {
+					err = os.WriteFile(filepath.Join(dir, "unexpected"), nil, 0600)
+				}
+				if err == nil {
+					err = os.Chmod(dir, 0550)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			owned := func(p string, uid, gid int) error {
+				calls++
+				if uid != 11 || gid != 22 || tc.change == "owner" {
+					return errors.New("wrong identity")
+				}
+				return nil
+			}
+			probed := false
+			err = checkReadonlyCopy(dir, tc.reviewer, tc.owner, 22, owned, func(string) error { probed = true; return tc.probe })
+			if (err == nil) != tc.pass || probed != tc.wantProbe || (tc.pass && calls != 3) {
+				t.Fatalf("error=%v probed=%v checked=%d", err, probed, calls)
+			}
+		})
 	}
 }

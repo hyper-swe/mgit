@@ -128,6 +128,15 @@ func (h *Hypervisor) CreateVM(cfg microvm.VMConfig) (microvm.VM, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Keep a handle to the private directory, not a path to resolve again:
+	// after the VM exits the daemon needs owner write permission for teardown.
+	var sealedStage *os.File
+	if cfg.ReviewLease {
+		sealedStage, err = os.Open(hostDir) //nolint:gosec // freshly created private staging directory
+		if err != nil {
+			return nil, err
+		}
+	}
 	spec := vmSpec{
 		SandboxID:       cfg.SandboxID,
 		TaskID:          cfg.TaskID,
@@ -148,10 +157,12 @@ func (h *Hypervisor) CreateVM(cfg microvm.VMConfig) (microvm.VM, error) {
 		Allowlist:       cfg.NetworkAllowlist,
 	}
 	if err := spec.Validate(); err != nil {
+		releaseLeaseStage(sealedStage)
 		return nil, err
 	}
 	return &krunVM{
 		spec:        spec,
+		sealedStage: sealedStage,
 		exePath:     h.exePath,
 		spawn:       h.spawn,
 		logger:      h.logger,
@@ -198,6 +209,9 @@ const stagingDirName = "worktree-staging"
 // invariant host-side, before the guest boots. Refs: SEC-03, FR-17.3, ADR-005
 func deliverWorktree(cfg microvm.VMConfig) (string, error) {
 	if cfg.WorktreePath == "" || cfg.PrivateStorePath == "" {
+		if cfg.ReviewLease {
+			return "", errors.New("a review lease requires private staging")
+		}
 		return cfg.WorktreePath, nil
 	}
 	if cfg.StateDir == "" {
@@ -209,7 +223,7 @@ func deliverWorktree(cfg microvm.VMConfig) (string, error) {
 	if cfg.ReviewLease {
 		// A review lease is delivered as its own files: no private store, so
 		// the sealed lease the guest checks is the lease and nothing else.
-		if err := staging.BuildFilesOnly(cfg.WorktreePath, stagingDir); err != nil {
+		if err := staging.BuildReadonlyLease(cfg.WorktreePath, stagingDir); err != nil {
 			return "", fmt.Errorf("libkrun worktree quarantine: %w", err)
 		}
 		return stagingDir, nil
@@ -251,6 +265,7 @@ func guestEnv(cfg microvm.VMConfig) []string {
 
 // krunVM adapts one re-exec child process to the manager's lifecycle seam.
 type krunVM struct {
+	sealedStage *os.File
 	spec        vmSpec
 	exePath     string
 	spawn       spawnFunc
@@ -274,9 +289,17 @@ func (v *krunVM) ConsoleTail(maxBytes int) string {
 // calls Stop after a failed Start, so the VM must self-clean (no orphan
 // process; the child's own failure path released its sockets, and the state
 // dir is the manager's to remove). Refs: SEC-10, MGIT-61.8
+func releaseLeaseStage(stage *os.File) {
+	if stage != nil {
+		_ = stage.Chmod(0700)
+		_ = stage.Close()
+	}
+}
+
 func (v *krunVM) Start(ctx context.Context) error {
 	child, err := v.spawn(v.exePath, v.spec, v.consolePath)
 	if err != nil {
+		releaseLeaseStage(v.sealedStage)
 		return fmt.Errorf("libkrun spawn vm child: %w", err)
 	}
 	dec := json.NewDecoder(child.Handshake())
@@ -285,6 +308,7 @@ func (v *krunVM) Start(ctx context.Context) error {
 	if err != nil || !hs.OK {
 		_ = child.Kill()
 		code, waitErr := child.Wait()
+		releaseLeaseStage(v.sealedStage)
 		reason := err
 		if err == nil {
 			reason = errors.New(hs.Error)
@@ -388,6 +412,7 @@ func (v *krunVM) watch(child childProcess, dec *json.Decoder, done chan struct{}
 	var late childHandshake
 	lateErr := dec.Decode(&late) // EOF when the VM ran to exit without incident
 	code, waitErr := child.Wait()
+	releaseLeaseStage(v.sealedStage)
 
 	switch {
 	case lateErr == nil && !late.OK:

@@ -69,6 +69,39 @@ func BuildFilesOnly(worktreePath, stagingDir string) error {
 	return buildFiles(worktreePath, stagingDir)
 }
 
+// BuildReadonlyLease stages only the two regular lease files in a fresh directory.
+// Ownership comes from the daemon creating each file; the guest verifies it.
+func BuildReadonlyLease(src, dst string) error {
+	ents, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	if len(ents) != 2 || ents[0].Name() != "attestation.json" || ents[1].Name() != "evidence.json" {
+		return errors.New("unexpected lease contents")
+	}
+	if err := os.Mkdir(dst, 0700); err != nil {
+		return err
+	}
+	for _, e := range ents {
+		from := filepath.Join(src, e.Name())
+		fi, err := os.Lstat(from)
+		if err != nil {
+			return err
+		}
+		if !fi.Mode().IsRegular() {
+			return errors.New("expected a regular lease file")
+		}
+		to := filepath.Join(dst, e.Name())
+		if err := copyFile(from, to); err != nil {
+			return err
+		}
+		if err := os.Chmod(to, 0440); err != nil {
+			return err
+		} //nolint:gosec // the reviewer reads via its primary group
+	}
+	return os.Chmod(dst, 0550) //nolint:gosec // group can read and traverse, not write
+}
+
 func buildFiles(worktreePath, stagingDir string) error {
 	if err := os.MkdirAll(stagingDir, 0o700); err != nil {
 		return fmt.Errorf("create staging dir: %w", err)
