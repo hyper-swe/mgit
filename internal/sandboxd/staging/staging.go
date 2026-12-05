@@ -54,6 +54,22 @@ const GuestStoreName = ".mgit"
 // It fails closed: a single escaping symlink aborts the whole build (the
 // partial staging tree is the caller's to remove). Refs: SEC-03, F-A/NEW-2
 func Build(worktreePath, privateStorePath, stagingDir string) error {
+	if err := buildFiles(worktreePath, stagingDir); err != nil {
+		return err
+	}
+	// Lay the private store in at <staging>/.mgit (the guest's only store).
+	return copyTree(privateStorePath, filepath.Join(stagingDir, GuestStoreName))
+}
+
+// BuildFilesOnly is Build for a guest that gets no store at all: the same
+// walk, the same refusals, and no .mgit laid in. A review guest reads a sealed
+// lease of a few files and has nothing to commit into, so the delivered tree is
+// the lease itself. Refs: SEC-03, FEAT-3.347.1.11
+func BuildFilesOnly(worktreePath, stagingDir string) error {
+	return buildFiles(worktreePath, stagingDir)
+}
+
+func buildFiles(worktreePath, stagingDir string) error {
 	if err := os.MkdirAll(stagingDir, 0o700); err != nil {
 		return fmt.Errorf("create staging dir: %w", err)
 	}
@@ -87,11 +103,7 @@ func Build(worktreePath, privateStorePath, stagingDir string) error {
 		dst := filepath.Join(stagingDir, rel)
 		return copyStagingEntry(root, path, rel, dst, d)
 	})
-	if err != nil {
-		return err
-	}
-	// Lay the private store in at <staging>/.mgit (the guest's only store).
-	return copyTree(privateStorePath, filepath.Join(stagingDir, GuestStoreName))
+	return err
 }
 
 // isStoreDir reports whether a worktree-relative path's base name is a git/mgit

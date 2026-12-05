@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/controlproto"
+	"github.com/hyper-swe/mgit/internal/reviewguest"
 	"github.com/hyper-swe/mgit/internal/reviewprep"
 	"github.com/hyper-swe/mgit/internal/sandboxd/attest"
 )
@@ -190,8 +191,12 @@ func newLease() (string, error) {
 // seal writes the evidence and the attestation read-only under the lease. If
 // any step fails, what was written is removed file by file.
 func (s *Service) seal(lease string, evidence, attestation []byte) error {
-	dir := filepath.Join(s.root, "review", "leases", lease)
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+	store, err := reviewguest.LeaseStore(s.root)
+	if err != nil {
+		return fmt.Errorf("reviewsvc: lease store: %w", err)
+	}
+	dir := filepath.Join(store, lease)
+	if err := os.MkdirAll(store, 0o700); err != nil {
 		return fmt.Errorf("reviewsvc: lease store: %w", err)
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
