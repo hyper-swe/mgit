@@ -355,6 +355,11 @@ func TestExecPreservesReviewLeaseButRefreshesOrdinaryWorktree(t *testing.T) {
 			require.Equal(t, 0, result.ExitCode)
 			require.Equal(t, tc.want, readStaged(t, f, "attestation.json"), "exec must respect the launch delivery")
 			require.Equal(t, "fixed", readStaged(t, f, "evidence.json"))
+			if tc.review {
+				_, err := f.mgr.SyncWorktree(context.Background(), f.id, model.WorktreeSyncOptions{Force: true})
+				require.ErrorIs(t, err, model.ErrSandboxSyncUnsupported)
+				require.Equal(t, "at launch", readStaged(t, f, "attestation.json"))
+			}
 		})
 	}
 }
