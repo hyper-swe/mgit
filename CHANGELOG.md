@@ -9,12 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- On the libkrun backend, the review daemon now configures the reviewer with
-  the uid and gid of the daemon's own user, and the credential file's group
+- On the libkrun backend, the review daemon now configures a reviewer user of
+  its own (id 64999) in the daemon's group, and the credential file's group
   follows. The composed base is a host directory with no permission for other
-  users, so the default id (65534) could not enter it. The share stays
-  read-only on the host side. A daemon running as root keeps the default id and
-  says so when it starts. Refs: FEAT-3.347.1.13
+  users, so the default id (65534) could not enter it. A review launch now gives
+  the daemon's group read access to the base, and search on its directories and
+  programs; nothing gains write access or any permission for other users, and
+  the base digest is unchanged. A base whose user list already has id 64999 is
+  refused. A daemon running as root or with the root group keeps the default id
+  and says so when it starts. Refs: FEAT-3.347.1.13
 
 - The guest repository's base commit now holds the files mgit tracks even when
   an ignore rule matches them, such as a file added to Git by force, so `git

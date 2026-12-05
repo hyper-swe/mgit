@@ -18,7 +18,7 @@ func TestCreateVM_AReviewLaunchGrantsTheDaemonGroupTheBase(t *testing.T) {
 	for _, review := range []bool{true, false} {
 		cfg := vmCfg(t, model.NetworkModeNone)
 		cfg.ReviewLease, cfg.NoGuestRepo, cfg.WorktreePath = review, true, t.TempDir()
-		if err := os.Chmod(cfg.RootfsPath, 0o700); err != nil {
+		if err := os.Chmod(cfg.RootfsPath, 0o700); err != nil { //nolint:gosec // G302: a directory, owner only
 			t.Fatal(err)
 		}
 		if _, err := testHypervisor(t, &fakeSpawner{}).CreateVM(cfg); err != nil {

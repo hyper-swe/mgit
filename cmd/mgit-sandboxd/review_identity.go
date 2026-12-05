@@ -10,20 +10,35 @@ import (
 // reviewerIdentity is the uid and gid the daemon configures for the reviewer;
 // zero means the review service's unprivileged default.
 //
-// A libkrun guest shares the composed base from the host. The daemon does not
-// run as root and chowns nothing, so the guest sees the daemon user's ids on
-// every file, and the base carries no permission for others: only a reviewer
-// with those ids can enter it. Sharing the numeric id gives the reviewer
-// nothing to write with, because the host side of the share is read-only, for
-// guest root too. It stays an ordinary user in the guest.
+// A libkrun guest shares the composed base from the host, and the guest sees
+// the host's ids on every file. The reviewer is a user of its own, never the
+// daemon's, so it owns nothing it reads; it runs in the daemon's group, which
+// is the group the base and the review's files grant read and search.
 //
-// Id 0 is never handed out: a daemon running as root, or a root group, leaves
-// that id at the default. Refs: FEAT-3.347.1.13
+// A daemon running as root, with the root group, or already under the
+// reviewer's id has no such identity to give and keeps the default, which
+// cannot enter the base. Refs: FEAT-3.347.1.13
 func reviewerIdentity(backend string, hostUID, hostGID int) (uid, gid int) {
-	if backend != model.BackendLibkrun || hostUID <= 0 {
+	if backend != model.BackendLibkrun || hostUID <= 0 || hostGID <= 0 || hostUID == model.LibkrunReviewerUID {
 		return 0, 0
 	}
-	return hostUID, max(hostGID, 0)
+	return model.LibkrunReviewerUID, hostGID
+}
+
+// noReviewerIdentity says why a libkrun daemon on a host with numeric ids has
+// no reviewer identity; empty when it has one or the question does not arise.
+func noReviewerIdentity(backend string, hostUID, hostGID int) string {
+	switch {
+	case backend != model.BackendLibkrun || hostUID < 0:
+		return ""
+	case hostUID == 0:
+		return "this daemon runs as root"
+	case hostGID == 0:
+		return "this daemon runs with the root group"
+	case hostUID == model.LibkrunReviewerUID:
+		return "this daemon already runs under the reviewer's id"
+	}
+	return ""
 }
 
 // reviewRunnerConfig builds what the review run verb needs on the selected
@@ -35,9 +50,8 @@ func reviewRunnerConfig(manager model.SandboxManager, backend string, hostUID, h
 	if err != nil {
 		return reviewsvc.RunnerConfig{}, err
 	}
-	if backend == model.BackendLibkrun && hostUID == 0 && logger != nil {
-		logger.Warn("this daemon runs as root: the reviewer keeps the unprivileged default identity, " +
-			"which cannot enter a composed base that root owns")
+	if why := noReviewerIdentity(backend, hostUID, hostGID); why != "" && logger != nil {
+		logger.Warn(why + ": the reviewer keeps the unprivileged default identity, which cannot enter a composed base")
 	}
 	return reviewsvc.RunnerConfig{Manager: manager, Backend: backend,
 		ReviewerUID: uid, ReviewerGID: gid, Bindings: bindings}, nil
