@@ -42,15 +42,15 @@ func TestReadonlyCopyRequiresExactShapeOwnershipAndReadOnlyError(t *testing.T) {
 			var err error
 			switch tc.change {
 			case "file":
-				err = os.Chmod(filepath.Join(dir, "attestation.json"), 0640)
+				err = os.Chmod(filepath.Join(dir, "attestation.json"), 0640) //nolint:gosec // G302: exercise rejection of an owner-writable evidence file.
 			case "dir":
-				err = os.Chmod(dir, 0551)
+				err = os.Chmod(dir, 0551) //nolint:gosec // G302: exercise rejection of traversal by other users.
 			case "extra":
-				if err = os.Chmod(dir, 0700); err == nil {
+				if err = os.Chmod(dir, 0700); err == nil { //nolint:gosec // G302: temporarily restore owner-only access to create the unexpected entry.
 					err = os.WriteFile(filepath.Join(dir, "unexpected"), nil, 0440) //nolint:gosec // G306: match the valid lease file mode so only the extra entry is invalid.
 				}
 				if err == nil {
-					err = os.Chmod(dir, 0550)
+					err = os.Chmod(dir, 0550) //nolint:gosec // G302: restore the required directory mode so only the extra entry is invalid.
 				}
 			}
 			if err != nil {

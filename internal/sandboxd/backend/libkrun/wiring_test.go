@@ -537,7 +537,7 @@ func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
 			t.Fatalf("review=%v: %v", review, err)
 		}
 		if review {
-			t.Cleanup(func() { _ = os.Chmod(got, 0700) })
+			t.Cleanup(func() { _ = os.Chmod(got, 0700) }) //nolint:gosec // G302: restore owner-only stage access for cleanup.
 		}
 		if _, err := os.Stat(filepath.Join(got, "evidence.json")); err != nil {
 			t.Fatalf("review=%v: the lease file is missing from the share: %v", review, err)
@@ -566,7 +566,7 @@ func TestReviewStageReleasedWhenChildExits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = f.Close(); _ = os.Chmod(dir, 0700) })
+	t.Cleanup(func() { _ = f.Close(); _ = os.Chmod(dir, 0700) }) //nolint:gosec // G302: restore owner-only directory access for cleanup.
 	if err = f.Chmod(0550); err != nil {
 		t.Fatal(err)
 	}

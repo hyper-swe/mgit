@@ -92,7 +92,7 @@ func newSyncFixtureForDelivery(t *testing.T, files map[string]string, review boo
 	require.NoError(t, err)
 
 	if review {
-		t.Cleanup(func() { _ = os.Chmod(filepath.Join(SandboxStateDir(workDir, info.ID), stagedTreeName), 0700) })
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(SandboxStateDir(workDir, info.ID), stagedTreeName), 0700) }) //nolint:gosec // G302: restore owner-only directory access for cleanup.
 	}
 	return syncFixture{
 		mgr: mgr, id: info.ID, worktree: worktree,
