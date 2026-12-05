@@ -32,7 +32,7 @@ func TestLaunchShares_ReviewLaunchHasNoWritableShare(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wt, priv := t.TempDir(), t.TempDir()
-			for _, f := range []string{filepath.Join(wt, "evidence.json"), filepath.Join(priv, "HEAD")} {
+			for _, f := range []string{filepath.Join(wt, "evidence.json"), filepath.Join(wt, "attestation.json"), filepath.Join(priv, "HEAD")} {
 				if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -50,6 +50,8 @@ func TestLaunchShares_ReviewLaunchHasNoWritableShare(t *testing.T) {
 			if !ok {
 				t.Fatalf("CreateVM returned %T", vm)
 			}
+			// This test inspects the launch spec without starting the VM.
+			t.Cleanup(func() { releaseLeaseStage(kvm.sealedStage) })
 			var wire bytes.Buffer
 			if err := kvm.spec.encode(&wire); err != nil {
 				t.Fatal(err)
