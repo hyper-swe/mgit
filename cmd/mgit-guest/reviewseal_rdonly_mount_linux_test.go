@@ -19,7 +19,7 @@ func TestReviewSeal_OnARealReadOnlyMountVerifiesAndChangesNothing(t *testing.T) 
 	if d == "" {
 		t.Skip("MGIT_TEST_RDONLY_LEASE is not set: needs a read-only mount holding a sealed lease (run by the box script)")
 	}
-	fi, err := os.Lstat(d)
+	fi, err := os.Lstat(d) //nolint:gosec // G703: inspect only the mount explicitly supplied by the test operator.
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -95,9 +95,9 @@ func BuildReadonlyLease(src, dst string) error {
 		if err := copyFile(from, to); err != nil {
 			return err
 		}
-		if err := os.Chmod(to, 0440); err != nil {
+		if err := os.Chmod(to, 0440); err != nil { //nolint:gosec // G302: the reviewer reads via its primary group; neither owner nor group may write.
 			return err
-		} //nolint:gosec // the reviewer reads via its primary group
+		}
 	}
 	return os.Chmod(dst, 0550) //nolint:gosec // group can read and traverse, not write
 }

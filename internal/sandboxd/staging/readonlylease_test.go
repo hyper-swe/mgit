@@ -21,7 +21,7 @@ func TestReadonlyLeaseStagesOnlySealedCopies(t *testing.T) {
 	if err := BuildReadonlyLease(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dst, 0700) })
+	t.Cleanup(func() { _ = os.Chmod(dst, 0700) }) //nolint:gosec // G302: restore owner-only directory traversal and write access for cleanup.
 	for name, want := range map[string]os.FileMode{"": 0550, "attestation.json": 0440, "evidence.json": 0440} {
 		fi, err := os.Lstat(filepath.Join(dst, name))
 		if err != nil {

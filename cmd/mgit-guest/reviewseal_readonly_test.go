@@ -12,10 +12,10 @@ func sealedCopyFixture(t *testing.T) string {
 	t.Helper()
 	dir := lease(t)
 	sealedModes(t, dir)
-	if err := os.Chmod(dir, 0550); err != nil {
+	if err := os.Chmod(dir, 0550); err != nil { //nolint:gosec // G302: reproduce the required group-readable, non-writable lease directory.
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) }) //nolint:gosec // G302: owner needs traversal and write access for temporary directory cleanup.
 	return dir
 }
 
@@ -47,7 +47,7 @@ func TestReadonlyCopyRequiresExactShapeOwnershipAndReadOnlyError(t *testing.T) {
 				err = os.Chmod(dir, 0551)
 			case "extra":
 				if err = os.Chmod(dir, 0700); err == nil {
-					err = os.WriteFile(filepath.Join(dir, "unexpected"), nil, 0440)
+					err = os.WriteFile(filepath.Join(dir, "unexpected"), nil, 0440) //nolint:gosec // G306: match the valid lease file mode so only the extra entry is invalid.
 				}
 				if err == nil {
 					err = os.Chmod(dir, 0550)

@@ -562,7 +562,7 @@ func TestReviewDeliveryRequiresPrivateStaging(t *testing.T) {
 
 func TestReviewStageReleasedWhenChildExits(t *testing.T) {
 	dir := t.TempDir()
-	f, err := os.Open(dir)
+	f, err := os.Open(dir) //nolint:gosec // G304: dir is created by t.TempDir above.
 	if err != nil {
 		t.Fatal(err)
 	}
