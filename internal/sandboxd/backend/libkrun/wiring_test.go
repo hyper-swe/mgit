@@ -551,3 +551,37 @@ func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewDeliveryRequiresPrivateStaging(t *testing.T) {
+	root := t.TempDir()
+	got, err := deliverWorktree(microvm.VMConfig{ReviewLease: true, WorktreePath: root, StateDir: t.TempDir()})
+	if err == nil || got != "" {
+		t.Fatalf("missing private staging: path=%q err=%v", got, err)
+	}
+}
+
+func TestReviewStageReleasedWhenChildExits(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close(); _ = os.Chmod(dir, 0700) })
+	if err = f.Chmod(0550); err != nil {
+		t.Fatal(err)
+	}
+	child := newFakeChild("")
+	child.exit()
+	vm := krunVM{sealedStage: f, logger: slog.Default()}
+	vm.watch(child, json.NewDecoder(child.Handshake()), make(chan struct{}))
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0700 {
+		t.Fatalf("after exit: directory mode %o, want 0700", info.Mode().Perm())
+	}
+	if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("stage handle after exit: %v, want closed", err)
+	}
+}

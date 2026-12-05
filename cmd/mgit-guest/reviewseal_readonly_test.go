@@ -47,7 +47,7 @@ func TestReadonlyCopyRequiresExactShapeOwnershipAndReadOnlyError(t *testing.T) {
 				err = os.Chmod(dir, 0551)
 			case "extra":
 				if err = os.Chmod(dir, 0700); err == nil {
-					err = os.WriteFile(filepath.Join(dir, "unexpected"), nil, 0600)
+					err = os.WriteFile(filepath.Join(dir, "unexpected"), nil, 0440)
 				}
 				if err == nil {
 					err = os.Chmod(dir, 0550)

@@ -35,3 +35,21 @@ func TestReadonlyLeaseStagesOnlySealedCopies(t *testing.T) {
 		t.Fatal("reused existing stage")
 	}
 }
+
+func TestReadonlyLeaseRefusesNonRegularEntryBeforeCopy(t *testing.T) {
+	src := t.TempDir()
+	if err := os.Mkdir(filepath.Join(src, "attestation.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "evidence.json"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "stage")
+	err := BuildReadonlyLease(src, dst)
+	if err == nil || err.Error() != "expected a regular lease file" {
+		t.Fatalf("unexpected refusal: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dst, "attestation.json")); !os.IsNotExist(err) {
+		t.Fatalf("entry was not rejected before copy: %v", err)
+	}
+}
