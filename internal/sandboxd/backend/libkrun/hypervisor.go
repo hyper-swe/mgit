@@ -148,6 +148,7 @@ func (h *Hypervisor) CreateVM(cfg microvm.VMConfig) (microvm.VM, error) {
 		WorktreeHostDir: hostDir,
 		WorktreePath:    cfg.WorktreePath,
 		WorktreeTag:     cfg.WorktreeTag,
+		ReviewLease:     cfg.ReviewLease,
 		VsockEnabled:    cfg.VsockEnabled,
 		PublishPorts:    cfg.PublishPorts,
 		ExecPath:        guestInitPath,
