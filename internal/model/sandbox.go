@@ -45,6 +45,12 @@ const (
 	BackendContainer = "container"
 )
 
+// LibkrunReviewerGroup is the group a libkrun reviewer runs in, and the group
+// the composed base grants read and search, for a daemon whose group is
+// daemonGID. Both sides ask here, so they cannot name different groups.
+// Refs: FEAT-3.347.1.13
+func LibkrunReviewerGroup(daemonGID int) int { return daemonGID }
+
 // Sandbox lifecycle states, derived from the latest sandbox_events row
 // (FR-17.18); never stored mutably. Refs: FR-17.9, FR-17.18
 const (

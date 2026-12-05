@@ -22,7 +22,7 @@ func reviewerIdentity(backend string, hostUID, hostGID int) (uid, gid int) {
 	if backend != model.BackendLibkrun || hostUID <= 0 || hostGID <= 0 || hostUID == model.LibkrunReviewerUID {
 		return 0, 0
 	}
-	return model.LibkrunReviewerUID, hostGID
+	return model.LibkrunReviewerUID, model.LibkrunReviewerGroup(hostGID)
 }
 
 // noReviewerIdentity says why a libkrun daemon on a host with numeric ids has

@@ -171,7 +171,7 @@ func grantReviewBase(cfg microvm.VMConfig) error {
 	if !cfg.ReviewLease || os.Getuid() <= 0 {
 		return nil
 	}
-	if err := basecache.GrantReviewerAccess(cfg.RootfsPath, model.LibkrunReviewerUID, os.Getgid()); err != nil {
+	if err := basecache.GrantReviewerAccess(cfg.RootfsPath, model.LibkrunReviewerUID, model.LibkrunReviewerGroup(os.Getgid())); err != nil {
 		return fmt.Errorf("%w: %w", model.ErrSandboxBackendUnavailable, err)
 	}
 	return nil
