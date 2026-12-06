@@ -16,6 +16,7 @@ import (
 const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type fakeMgr struct {
+	delivery model.LeaseDelivery
 	launched []model.SandboxLaunchOptions
 	execs    []model.ExecRequest
 	bounded  []bool      // whether each Exec was given a deadline
@@ -38,7 +39,7 @@ func (f *fakeMgr) Launch(_ context.Context, o model.SandboxLaunchOptions) (*mode
 	if f.err != nil {
 		return nil, f.err
 	}
-	info := &model.SandboxInfo{ID: "sb1", Backend: f.backend, WorktreePath: o.WorktreePath, NetworkMode: o.Network.Mode}
+	info := &model.SandboxInfo{ID: "sb1", Backend: f.backend, LeaseDelivery: f.delivery, WorktreePath: o.WorktreePath, NetworkMode: o.Network.Mode}
 	if f.reportNet != nil {
 		info.NetworkMode, info.NetworkAllowlist = f.reportNet.Mode, f.reportNet.Allowlist
 	}
@@ -123,7 +124,8 @@ func TestProvision_RefusesBackendsThatShareTheHostDirectoryLive(t *testing.T) {
 }
 
 func TestProvision_RefusesAndRemovesWhenTheLaunchedBackendIsNotTheDeclaredOne(t *testing.T) {
-	m := &fakeMgr{backend: model.BackendLibkrun}
+	// Report the expected delivery so only the backend identity differs.
+	m := &fakeMgr{backend: model.BackendLibkrun, delivery: model.LeaseDeliveryLaunchImage}
 	_, err := Provision(context.Background(), m, spec(t))
 	if err == nil || code(t, err) != reviewprep.CodePolicyUnenforcable {
 		t.Fatalf("err=%v", err)
