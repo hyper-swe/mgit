@@ -95,7 +95,7 @@ func grantGroup(path string, gid int) error {
 	if !ok {
 		return fmt.Errorf("%s: no numeric ids", path)
 	}
-	keep := info.Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
+	keep := info.Mode() & (fs.ModePerm | fs.ModeSticky)
 	want := keep | 0o040
 	if info.IsDir() || keep&0o111 != 0 {
 		want |= 0o010
