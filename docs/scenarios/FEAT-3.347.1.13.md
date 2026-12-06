@@ -21,7 +21,7 @@ file outside the base behind a link, the digest, and the refusals.
 `TestCreateVM_AReviewLaunchGrantsTheDaemonGroupTheBase` (`internal/sandboxd/backend/libkrun`) reads the base mode after a
 review launch and after an ordinary one.
 
-**Shown failing first:** not yet run.
+**Shown failing first:** CI run 47639428503 at 890ec40, the test commit alone: `TestReviewRunnerConfig_ReviewerIdentity` (three cases), `TestReviewRunnerConfig_SaysWhyTheReviewerCannotEnterTheBase` and `TestCreateVM_AReviewLaunchGrantsTheDaemonGroupTheBase` fail on the code before the fix.
 
 **Not shown here.** No guest boots in these tests. The review run still admits only the `kvm` backend, so a libkrun
 review is not served until that is changed, which is separate work. The review's own files need group permission too,
