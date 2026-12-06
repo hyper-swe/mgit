@@ -29,14 +29,6 @@ vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
   status` and `git diff` in the guest show edits to them. Other ignored files
   are still delivered and left out of the base. Refs: FEAT-6.114.5
 
-### Changed
-
-- The message mgit generates for `mgit squash` and `mgit export --format git`
-  now names a rollback only as `rolled back step N` (N counts from 0). The
-  reason given to `mgit rollback --reason` stays in the revert commit and in
-  `mgit audit`, and no longer reaches your git history. A message you supply is
-  still recorded exactly as given.
-
 ## [0.7.7] - 2026-11-18
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and
