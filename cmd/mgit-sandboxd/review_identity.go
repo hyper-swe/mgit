@@ -53,6 +53,10 @@ func reviewRunnerConfig(manager model.SandboxManager, backend string, hostUID, h
 	if why := noReviewerIdentity(backend, hostUID, hostGID); why != "" && logger != nil {
 		logger.Warn(why + ": the reviewer keeps the unprivileged default identity, which cannot enter a composed base")
 	}
-	return reviewsvc.RunnerConfig{Manager: manager, Backend: backend,
+	var delivery model.LeaseDelivery
+	if source, ok := manager.(model.LeaseDeliveryDeclarer); ok && uid > 0 && gid > 0 {
+		delivery = source.DeclaredLeaseDelivery()
+	}
+	return reviewsvc.RunnerConfig{Manager: manager, Backend: backend, LeaseDelivery: delivery,
 		ReviewerUID: uid, ReviewerGID: gid, Bindings: bindings}, nil
 }

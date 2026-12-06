@@ -323,3 +323,14 @@ func TestCeiling_LaunchLargerThanTheWholeCeiling_SaysTheHostIsTooSmall(t *testin
 			"a request bigger than the whole ceiling is unfittable regardless of current usage")
 	})
 }
+
+type reviewDeliveryManager struct{ fakeManager }
+
+func (*reviewDeliveryManager) DeclaredLeaseDelivery() model.LeaseDelivery {
+	return model.LeaseDeliveryReadonlyCopy
+}
+
+func TestCeilingManagerPreservesLeaseDeliveryDeclaration(t *testing.T) {
+	assert.Equal(t, model.LeaseDeliveryReadonlyCopy, NewCeilingManager(&reviewDeliveryManager{}, 1, 512, 256).DeclaredLeaseDelivery())
+	assert.Empty(t, NewCeilingManager(&fakeManager{}, 1, 512, 256).DeclaredLeaseDelivery())
+}

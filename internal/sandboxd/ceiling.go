@@ -45,6 +45,15 @@ type CeilingManager struct {
 	reservedMB    int
 }
 
+// DeclaredLeaseDelivery preserves the wrapped manager's declaration. A manager
+// without the optional capability has no declaration.
+func (c *CeilingManager) DeclaredLeaseDelivery() model.LeaseDelivery {
+	if source, ok := c.inner.(model.LeaseDeliveryDeclarer); ok {
+		return source.DeclaredLeaseDelivery()
+	}
+	return ""
+}
+
 // NewCeilingManager wraps inner with the global ceiling.
 // defaultMemoryMB is the memory accounted for requests that leave
 // MemoryMB unresolved; values <= 0 select the NFR-17.5 fallback.

@@ -2,6 +2,7 @@ package libkrun
 
 import (
 	"log/slog"
+	"runtime"
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/model"
@@ -41,7 +42,12 @@ func NewManager(cfg Config) (*microvm.Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+	var delivery model.LeaseDelivery
+	if runtime.GOOS == "linux" && cfg.StoreProvisioner != nil {
+		delivery = model.LeaseDeliveryReadonlyCopy
+	}
 	return microvm.NewManager(microvm.Config{
+		LeaseDelivery:    delivery,
 		Backend:          model.BackendLibkrun,
 		WorkDir:          cfg.WorkDir,
 		Resolve:          cfg.Resolve,
