@@ -146,3 +146,52 @@ func TestGrantReviewerAccess_NothingForTheRootGroup(t *testing.T) {
 		t.Errorf("mode %o, want the base untouched", mode)
 	}
 }
+
+// The grant keeps a file's set-id and sticky bits. The reviewer is launched
+// with no_new_privs and no capabilities (internal/reviewlaunch), so running a
+// set-id file gains it nothing, while the cached base is shared by every other
+// launch of the same image, which still needs those bits. A change to drop them
+// is a change to what every sandbox on that base can run, and fails here first.
+// Refs: FEAT-3.347.1.16
+func TestGrantReviewerAccess_KeepsTheSetIDAndStickyBits(t *testing.T) {
+	gid := needsGroup(t)
+	root := ownerOnlyBase(t, "node:x:1000:1000::/home/node:/bin/sh\n")
+	setuid := filepath.Join(root, "usr", "bin", "su")
+	setgid := filepath.Join(root, "usr", "bin", "wall")
+	sticky := filepath.Join(root, "tmp")
+	for path, mode := range map[string]fs.FileMode{
+		setuid: 0o700 | fs.ModeSetuid,
+		setgid: 0o700 | fs.ModeSetgid,
+	} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(sticky, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sticky, 0o700|fs.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := basecache.GrantReviewerAccess(root, model.LibkrunReviewerUID, gid); err != nil {
+		t.Fatal(err)
+	}
+
+	for path, want := range map[string]fs.FileMode{
+		setuid: 0o750 | fs.ModeSetuid,
+		setgid: 0o750 | fs.ModeSetgid,
+		sticky: 0o750 | fs.ModeSticky | fs.ModeDir,
+	} {
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode(); got != want {
+			t.Errorf("%s: mode %v, want %v", filepath.Base(path), got, want)
+		}
+	}
+}
