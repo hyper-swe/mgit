@@ -21,6 +21,7 @@ import (
 	"github.com/hyper-swe/mgit/internal/guestboot"
 	"github.com/hyper-swe/mgit/internal/model"
 	"github.com/hyper-swe/mgit/internal/sandboxd/backend/microvm"
+	"github.com/hyper-swe/mgit/internal/sandboxd/basecache"
 	"github.com/hyper-swe/mgit/internal/sandboxd/staging"
 )
 
@@ -161,6 +162,10 @@ func (h *Hypervisor) CreateVM(cfg microvm.VMConfig) (microvm.VM, error) {
 		releaseLeaseStage(sealedStage)
 		return nil, err
 	}
+	if err := grantReviewBase(cfg); err != nil {
+		releaseLeaseStage(sealedStage)
+		return nil, err
+	}
 	return &krunVM{
 		spec:        spec,
 		sealedStage: sealedStage,
@@ -170,6 +175,19 @@ func (h *Hypervisor) CreateVM(cfg microvm.VMConfig) (microvm.VM, error) {
 		consolePath: filepath.Join(cfg.StateDir, consoleLogName),
 		kvmProbe:    h.kvmProbe,
 	}, nil
+}
+
+// grantReviewBase lets the daemon's group read the composed base before a
+// review launch, so a base composed earlier is granted too. A root daemon has
+// no reviewer identity and grants nothing. Refs: FEAT-3.347.1.13
+func grantReviewBase(cfg microvm.VMConfig) error {
+	if !cfg.ReviewLease || os.Getuid() <= 0 {
+		return nil
+	}
+	if err := basecache.GrantReviewerAccess(cfg.RootfsPath, model.LibkrunReviewerUID, model.LibkrunReviewerGroup(os.Getgid())); err != nil {
+		return fmt.Errorf("%w: %w", model.ErrSandboxBackendUnavailable, err)
+	}
+	return nil
 }
 
 // guestInitArgs are the arguments to the guest supervisor — the executable

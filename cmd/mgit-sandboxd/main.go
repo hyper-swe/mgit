@@ -284,11 +284,12 @@ func run(args []string, out, logSink io.Writer) int {
 			// egress policy goes behind the host egress stack wired below;
 			// where this daemon has none, such a review is refused rather
 			// than run without it.
-			bindings, berr := reviewBindings(opts.reviewCredFD, opts.reviewCredRef, logger)
+			runCfg, berr := reviewRunnerConfig(manager, reviewBackendName(context.Background(), opts.backend),
+				os.Getuid(), os.Getgid(), opts.reviewCredFD, opts.reviewCredRef, logger)
 			if berr != nil {
 				logger.Error("review run is not served", "reason", berr.Error())
 			} else {
-				reviewCfg = reviewsvc.RunnerConfig{Manager: manager, Backend: reviewBackendName(context.Background(), opts.backend), Bindings: bindings}
+				reviewCfg = runCfg
 				rs.WithMapLoader(reviewbind.LoadMap).WithRunner(reviewCfg)
 				dcfg.ReviewRunner = rs
 				reviewSvc = rs
