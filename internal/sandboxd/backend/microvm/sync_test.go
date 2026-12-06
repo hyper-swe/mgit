@@ -350,7 +350,7 @@ func TestExecPreservesReviewLeaseButRefreshesOrdinaryWorktree(t *testing.T) {
 			f := newSyncFixtureForDelivery(t, map[string]string{"attestation.json": "at launch", "evidence.json": "fixed"}, tc.review)
 			f.mgr.cfg.GuestDialer = &pipeDialer{}
 			writeFiles(t, f.worktree, map[string]string{"attestation.json": "later"})
-			result, err := f.mgr.Exec(context.Background(), f.id, model.ExecRequest{Command: []string{"/bin/true"}})
+			result, err := f.mgr.Exec(context.Background(), f.id, model.ExecRequest{Command: []string{"/bin/sh", "-c", "true"}})
 			require.NoError(t, err, "exec must reach the guest")
 			require.Equal(t, 0, result.ExitCode)
 			require.Equal(t, tc.want, readStaged(t, f, "attestation.json"), "exec must respect the launch delivery")
