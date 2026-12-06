@@ -272,6 +272,8 @@ type sandbox struct {
 	// privateStore is the host directory backing the guest's private store,
 	// needed to re-stage the worktree for a sync (MGIT-71).
 	privateStore string
+	// reviewLease is fixed at launch. Its staged inputs must never be refreshed.
+	reviewLease bool
 	// syncMu serializes worktree sync against exec, so no command ever
 	// observes a partially-applied tree. Refs: MGIT-71
 	syncMu sync.Mutex
@@ -417,7 +419,7 @@ func (m *Manager) Launch(ctx context.Context, opts model.SandboxLaunchOptions) (
 	// can then propagate host changes into a running guest; backends that
 	// deliver a block image built at launch cannot, and simply have no staged
 	// tree here. Refs: MGIT-71, ADR-011
-	if staged := stagedTreePath(dir); staged != "" {
+	if staged := stagedTreePath(dir); !opts.ReviewLease && staged != "" {
 		if err := worktreesync.RecordDelivery(staged, dir); err != nil {
 			m.cfg.Logger.Warn("could not record the worktree delivery baseline; "+
 				"sync will treat every host path as new",
@@ -426,7 +428,7 @@ func (m *Manager) Launch(ctx context.Context, opts model.SandboxLaunchOptions) (
 	}
 
 	m.mu.Lock()
-	m.sandboxes[id] = &sandbox{info: info, vm: vm, dir: dir, privateStore: privateStore}
+	m.sandboxes[id] = &sandbox{info: info, vm: vm, dir: dir, privateStore: privateStore, reviewLease: opts.ReviewLease}
 	m.mu.Unlock()
 
 	// Bind the sandbox to its host-observed peer identity so incoming

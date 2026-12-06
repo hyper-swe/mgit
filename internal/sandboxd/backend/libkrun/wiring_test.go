@@ -522,6 +522,9 @@ func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(wt, "evidence.json"), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(wt, "attestation.json"), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
 		priv := t.TempDir()
 		if err := os.WriteFile(filepath.Join(priv, "HEAD"), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
@@ -533,6 +536,9 @@ func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("review=%v: %v", review, err)
 		}
+		if review {
+			t.Cleanup(func() { _ = os.Chmod(got, 0700) }) //nolint:gosec // G302: restore owner-only stage access for cleanup.
+		}
 		if _, err := os.Stat(filepath.Join(got, "evidence.json")); err != nil {
 			t.Fatalf("review=%v: the lease file is missing from the share: %v", review, err)
 		}
@@ -543,5 +549,39 @@ func TestDeliverWorktree_ReviewLeaseGetsNoPrivateStore(t *testing.T) {
 		if !review && err != nil {
 			t.Fatalf("a guest that is not a review lease lost its private store: %v", err)
 		}
+	}
+}
+
+func TestReviewDeliveryRequiresPrivateStaging(t *testing.T) {
+	root := t.TempDir()
+	got, err := deliverWorktree(microvm.VMConfig{ReviewLease: true, WorktreePath: root, StateDir: t.TempDir()})
+	if err == nil || got != "" {
+		t.Fatalf("missing private staging: path=%q err=%v", got, err)
+	}
+}
+
+func TestReviewStageReleasedWhenChildExits(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Open(dir) //nolint:gosec // G304: dir is created by t.TempDir above.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close(); _ = os.Chmod(dir, 0700) }) //nolint:gosec // G302: restore owner-only directory access for cleanup.
+	if err = f.Chmod(0550); err != nil {
+		t.Fatal(err)
+	}
+	child := newFakeChild("")
+	child.exit()
+	vm := krunVM{sealedStage: f, logger: slog.Default()}
+	vm.watch(child, json.NewDecoder(child.Handshake()), make(chan struct{}))
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0700 {
+		t.Fatalf("after exit: directory mode %o, want 0700", info.Mode().Perm())
+	}
+	if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("stage handle after exit: %v, want closed", err)
 	}
 }

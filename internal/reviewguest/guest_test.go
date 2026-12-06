@@ -186,7 +186,7 @@ func TestProvision_SealsTheLeaseInTheGuestForTheReviewerGroup(t *testing.T) {
 	}
 	r := m.execs[0]
 	att := s.Lease.Attestation()
-	want := []string{"/sbin/mgit-guest", "review-seal", "--gid", "65534", "--evidence-sha256", att.BundleSHA256, s.Lease.Dir()}
+	want := []string{"/sbin/mgit-guest", "review-seal", "--delivery", "launch-image", "--gid", "65534", "--evidence-sha256", att.BundleSHA256, s.Lease.Dir()}
 	if !reflect.DeepEqual(r.Command, want) || !r.AsRoot || len(r.Env) != 0 || r.Timeout <= 0 {
 		t.Fatalf("seal exec %+v", r)
 	}

@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -119,6 +120,16 @@ func refuse(code, detail string) *reviewprep.Error {
 	return &reviewprep.Error{Schema: reviewprep.ErrorSchema, Code: code, Phase: "prepare", Detail: detail}
 }
 
+// sealCommand encodes the daemon's delivery decision. Provision still admits
+// only launch images until the other delivery's launch checks are in place.
+func sealCommand(s Spec, delivery string) []string {
+	cmd := []string{guestBinary, "review-seal", "--delivery", delivery}
+	if delivery == "readonly-copy" {
+		cmd = append(cmd, "--owner-uid", strconv.Itoa(os.Geteuid()), "--uid", strconv.Itoa(s.UID))
+	}
+	return append(cmd, "--gid", strconv.Itoa(s.GID), "--evidence-sha256", s.Lease.att.BundleSHA256, s.Lease.dir)
+}
+
 // Provision launches the review guest on the lease directory, or refuses.
 func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, error) {
 	if s.Backend != launchTimeBackend {
@@ -177,7 +188,7 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 	// Hand the lease to the reviewer's group, root-owned: the reviewer reads
 	// what it was given and owns none of it. Fail closed on any trouble.
 	seal, err := mgr.Exec(ctx, info.ID, model.ExecRequest{
-		Command: []string{guestBinary, "review-seal", "--gid", strconv.Itoa(s.GID), "--evidence-sha256", s.Lease.att.BundleSHA256, s.Lease.dir},
+		Command: sealCommand(s, "launch-image"),
 		AsRoot:  true, Timeout: sealLimit,
 	})
 	if err != nil || seal.ExitCode != 0 {
