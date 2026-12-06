@@ -25,6 +25,8 @@ type RunnerConfig struct {
 	// Only a launch-time-image backend is accepted.
 	Manager model.SandboxManager
 	Backend string
+	// LeaseDelivery is the configured manager capability, not a client input.
+	LeaseDelivery model.LeaseDelivery
 	// ReviewerUID and ReviewerGID are the unprivileged identity the reviewer
 	// runs as; zero means 65534 (nobody).
 	ReviewerUID, ReviewerGID int

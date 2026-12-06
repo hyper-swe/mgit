@@ -319,6 +319,14 @@ func nestField(parent string, err error) error {
 	return err
 }
 
+// LeaseDelivery describes how the manager delivered the review lease.
+type LeaseDelivery string
+
+const (
+	LeaseDeliveryLaunchImage  LeaseDelivery = "launch-image"
+	LeaseDeliveryReadonlyCopy LeaseDelivery = "readonly-copy"
+)
+
 // SandboxInfo describes one registered sandbox. State is derived from
 // the latest sandbox_events row, never stored mutably. NetworkMode and
 // NetworkAllowlist mirror the immutable launch-time policy so audits
@@ -327,15 +335,17 @@ func nestField(parent string, err error) error {
 // via List+Remove (FR-17.9). Wraps backend types — no VMM or go-git
 // types are exposed. Refs: FR-17.1, FR-17.18
 type SandboxInfo struct {
-	ID               string   `json:"id"`      // ULID
-	TaskID           string   `json:"task_id"` // bound task (FR-17.1)
-	WorktreePath     string   `json:"worktree_path"`
-	Backend          string   `json:"backend"`                     // BackendKVM | BackendVZF | BackendHyperV | BackendContainer
-	ImageDigest      string   `json:"image_digest"`                // sha256 of rootfs image
-	NetworkMode      string   `json:"network_mode"`                // NetworkModeNone | NetworkModeAllowlist | NetworkModeOpen
-	NetworkAllowlist []string `json:"network_allowlist,omitempty"` // immutable launch-time allowlist (FR-17.7)
-	State            string   `json:"state"`                       // derived (StateCreated..StateDestroyed)
-	MemoryMB         int      `json:"memory_mb,omitempty"`         // effective memory cap; feeds the FR-17.26 ceiling
+	// LeaseDelivery records the actual launch result and is not a wire field.
+	LeaseDelivery    LeaseDelivery `json:"-"`
+	ID               string        `json:"id"`      // ULID
+	TaskID           string        `json:"task_id"` // bound task (FR-17.1)
+	WorktreePath     string        `json:"worktree_path"`
+	Backend          string        `json:"backend"`                     // BackendKVM | BackendVZF | BackendHyperV | BackendContainer
+	ImageDigest      string        `json:"image_digest"`                // sha256 of rootfs image
+	NetworkMode      string        `json:"network_mode"`                // NetworkModeNone | NetworkModeAllowlist | NetworkModeOpen
+	NetworkAllowlist []string      `json:"network_allowlist,omitempty"` // immutable launch-time allowlist (FR-17.7)
+	State            string        `json:"state"`                       // derived (StateCreated..StateDestroyed)
+	MemoryMB         int           `json:"memory_mb,omitempty"`         // effective memory cap; feeds the FR-17.26 ceiling
 	// CPUs and DiskQuotaMB complete the EFFECTIVE resource caps this sandbox
 	// runs under (declared at launch or filled from host policy). They are
 	// reported so an agent can SEE its ceiling — `mgit sandbox status`, the

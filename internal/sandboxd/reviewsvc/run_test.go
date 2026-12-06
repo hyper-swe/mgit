@@ -23,6 +23,7 @@ import (
 // seal step.
 type runMgr struct {
 	mu       sync.Mutex
+	delivery model.LeaseDelivery
 	backend  string
 	launched []model.SandboxLaunchOptions
 	execs    []model.ExecRequest
@@ -35,7 +36,7 @@ func (m *runMgr) Launch(_ context.Context, o model.SandboxLaunchOptions) (*model
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.launched = append(m.launched, o)
-	return &model.SandboxInfo{ID: "sb-run", Backend: m.backend, WorktreePath: o.WorktreePath}, nil
+	return &model.SandboxInfo{ID: "sb-run", Backend: m.backend, LeaseDelivery: m.delivery, WorktreePath: o.WorktreePath}, nil
 }
 func (m *runMgr) List(context.Context) ([]model.SandboxInfo, error) { return nil, nil }
 func (m *runMgr) Exec(_ context.Context, _ string, r model.ExecRequest) (*model.ExecResult, error) {
@@ -589,5 +590,51 @@ func TestRunReview_AnExpiredAttestationIsRefusedAtRunTime(t *testing.T) {
 	e := envelopeOf(t, err)
 	if e.Code != reviewprep.CodeAttestationInvalid || usedRecords(t, r.root) != 0 || len(r.mgr.launched) != 0 {
 		t.Fatalf("envelope %+v consumed=%d", e, usedRecords(t, r.root))
+	}
+}
+
+func TestReviewDeliveryContract(t *testing.T) {
+	const copyDelivery = model.LeaseDeliveryReadonlyCopy
+	for _, tc := range []struct {
+		name                string
+		declared, actual    model.LeaseDelivery
+		wantLaunch, wantRun bool
+	}{
+		{"verified copy", copyDelivery, copyDelivery, true, true},
+		{"missing declaration", "", copyDelivery, false, false},
+		{"missing launch evidence", copyDelivery, "", true, false},
+		{"different launch evidence", copyDelivery, model.LeaseDeliveryLaunchImage, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := prepared(t)
+			r.mgr.backend, r.mgr.delivery = model.BackendLibkrun, tc.actual
+			r.svc.WithRunner(RunnerConfig{Manager: r.mgr, Backend: r.mgr.backend, LeaseDelivery: tc.declared})
+			result, err := r.run(t)
+			if tc.wantRun {
+				if err != nil {
+					t.Fatalf("verified delivery refused: %v", err)
+				}
+				if result.ExitCode != 0 || string(result.Stdout) != "verdict" {
+					t.Fatalf("unexpected reviewer result: %+v", result)
+				}
+				found := false
+				for _, call := range r.mgr.execs {
+					if strings.Contains(strings.Join(call.Command, " "), "review-seal --delivery readonly-copy ") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatal("review did not seal the declared delivery")
+				}
+			} else {
+				e := envelopeOf(t, err)
+				if e.Code != reviewprep.CodePolicyUnenforcable || e.ReviewerStarted || len(r.mgr.execs) != 0 {
+					t.Fatalf("unexpected refusal or guest execution: %+v", e)
+				}
+			}
+			if (len(r.mgr.launched) == 1) != tc.wantLaunch || len(r.mgr.removed) != len(r.mgr.launched) {
+				t.Fatalf("launches %d removals %d", len(r.mgr.launched), len(r.mgr.removed))
+			}
+		})
 	}
 }
