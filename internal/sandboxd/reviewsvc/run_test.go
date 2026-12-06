@@ -24,6 +24,7 @@ import (
 type runMgr struct {
 	mu       sync.Mutex
 	delivery model.LeaseDelivery
+	noRecord bool
 	backend  string
 	launched []model.SandboxLaunchOptions
 	execs    []model.ExecRequest
@@ -36,6 +37,9 @@ func (m *runMgr) Launch(_ context.Context, o model.SandboxLaunchOptions) (*model
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.launched = append(m.launched, o)
+	if m.noRecord {
+		return nil, nil
+	}
 	return &model.SandboxInfo{ID: "sb-run", Backend: m.backend, LeaseDelivery: m.delivery, WorktreePath: o.WorktreePath}, nil
 }
 func (m *runMgr) List(context.Context) ([]model.SandboxInfo, error) { return nil, nil }
@@ -634,6 +638,46 @@ func TestReviewDeliveryContract(t *testing.T) {
 			}
 			if (len(r.mgr.launched) == 1) != tc.wantLaunch || len(r.mgr.removed) != len(r.mgr.launched) {
 				t.Fatalf("launches %d removals %d", len(r.mgr.launched), len(r.mgr.removed))
+			}
+		})
+	}
+}
+
+func TestReviewDeliveryLaunchRecord(t *testing.T) {
+	const image, copyMode = model.LeaseDeliveryLaunchImage, model.LeaseDeliveryReadonlyCopy
+	const kvm, other = model.BackendKVM, model.BackendLibkrun
+	for _, tc := range []struct {
+		name, configured, reported string
+		declared, actual           model.LeaseDelivery
+		noRecord, wantRun          bool
+		launches, removals         int
+	}{
+		{"explicit launch image", kvm, kvm, image, image, false, true, 1, 1},
+		{"unnamed backend", "", other, copyMode, copyMode, false, false, 0, 0},
+		{"unexpected KVM copy", kvm, kvm, "", copyMode, false, false, 1, 1},
+		{"different backend with matching delivery", other, kvm, copyMode, copyMode, false, false, 1, 1},
+		{"missing record", other, other, copyMode, copyMode, true, false, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := prepared(t)
+			r.mgr.backend, r.mgr.delivery, r.mgr.noRecord = tc.reported, tc.actual, tc.noRecord
+			r.svc.WithRunner(RunnerConfig{Manager: r.mgr, Backend: tc.configured, LeaseDelivery: tc.declared})
+			result, err := r.run(t)
+			if tc.wantRun {
+				if err != nil || result == nil || result.ExitCode != 0 || string(result.Stdout) != "verdict" {
+					t.Fatalf("got result %+v, err %v", result, err)
+				}
+			} else {
+				e := envelopeOf(t, err)
+				if e.Code != reviewprep.CodePolicyUnenforcable || e.ReviewerStarted || len(r.mgr.execs) != 0 {
+					t.Fatalf("unexpected refusal %+v or execs %d", e, len(r.mgr.execs))
+				}
+			}
+			if len(r.mgr.launched) != tc.launches || len(r.mgr.removed) != tc.removals {
+				t.Fatalf("launches %d, removals %v", len(r.mgr.launched), r.mgr.removed)
+			}
+			if tc.removals == 1 && r.mgr.removed[0] != "sb-run" {
+				t.Fatalf("removed a different guest: %v", r.mgr.removed)
 			}
 		})
 	}
