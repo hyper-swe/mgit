@@ -322,6 +322,7 @@ func nestField(parent string, err error) error {
 // LeaseDelivery describes how the manager delivered the review lease.
 type LeaseDelivery string
 
+// Lease delivery modes identify how a review guest receives its sealed lease.
 const (
 	LeaseDeliveryLaunchImage  LeaseDelivery = "launch-image"
 	LeaseDeliveryReadonlyCopy LeaseDelivery = "readonly-copy"
