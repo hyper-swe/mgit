@@ -653,6 +653,7 @@ func TestReviewDeliveryLaunchRecord(t *testing.T) {
 		launches, removals         int
 	}{
 		{"explicit launch image", kvm, kvm, image, image, false, true, 1, 1},
+		{"KVM declares a copy", kvm, kvm, copyMode, copyMode, false, false, 0, 0},
 		{"unnamed backend", "", other, copyMode, copyMode, false, false, 0, 0},
 		{"unexpected KVM copy", kvm, kvm, "", copyMode, false, false, 1, 1},
 		{"different backend with matching delivery", other, kvm, copyMode, copyMode, false, false, 1, 1},
