@@ -27,6 +27,12 @@ func (h *stagingHypervisor) CreateVM(cfg VMConfig) (VM, error) {
 		return nil, err
 	}
 	if cfg.WorktreePath != "" && cfg.PrivateStorePath != "" {
+		if cfg.ReviewLease {
+			if err := staging.BuildReadonlyLease(cfg.WorktreePath, filepath.Join(cfg.StateDir, stagedTreeName)); err != nil {
+				return nil, err
+			}
+			return vm, nil
+		}
 		if berr := staging.Build(cfg.WorktreePath, cfg.PrivateStorePath,
 			filepath.Join(cfg.StateDir, stagedTreeName)); berr != nil {
 			return nil, berr
@@ -64,6 +70,11 @@ type syncFixture struct {
 // the live worktree plus the staged tree the guest sees.
 func newSyncFixture(t *testing.T, files map[string]string) syncFixture {
 	t.Helper()
+	return newSyncFixtureForDelivery(t, files, false)
+}
+
+func newSyncFixtureForDelivery(t *testing.T, files map[string]string, review bool) syncFixture {
+	t.Helper()
 	project := t.TempDir()
 	worktree := filepath.Join(project, "wt")
 	require.NoError(t, os.MkdirAll(filepath.Join(project, ".mgit"), 0o750))
@@ -76,9 +87,13 @@ func newSyncFixture(t *testing.T, files map[string]string) syncFixture {
 
 	opts := launchOpts("MGIT-76", model.NetworkModeNone)
 	opts.WorktreePath = worktree
+	opts.ReviewLease = review
 	info, err := mgr.Launch(context.Background(), opts)
 	require.NoError(t, err)
 
+	if review {
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(SandboxStateDir(workDir, info.ID), stagedTreeName), 0700) }) //nolint:gosec // G302: restore owner-only directory access for cleanup.
+	}
 	return syncFixture{
 		mgr: mgr, id: info.ID, worktree: worktree,
 		staged: filepath.Join(SandboxStateDir(workDir, info.ID), stagedTreeName),
@@ -318,4 +333,33 @@ func TestManager_SyncBeforeExec_Conflict_StillRefusesTheExec(t *testing.T) {
 	assert.Contains(t, err.Error(), "app.go")
 	assert.True(t, errors.Is(err, model.ErrWorktreeSyncConflict),
 		"the refusal must be classifiable, not only readable: %v", err)
+}
+
+// The review input is fixed at launch, unlike an ordinary editable worktree.
+// Exec still has to reach the guest; ignoring a failed exec is not success.
+func TestExecPreservesReviewLeaseButRefreshesOrdinaryWorktree(t *testing.T) {
+	skipWithoutPOSIXShell(t)
+	for _, tc := range []struct {
+		name   string
+		review bool
+		want   string
+	}{
+		{"ordinary", false, "later"}, {"sealed", true, "at launch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSyncFixtureForDelivery(t, map[string]string{"attestation.json": "at launch", "evidence.json": "fixed"}, tc.review)
+			f.mgr.cfg.GuestDialer = &pipeDialer{}
+			writeFiles(t, f.worktree, map[string]string{"attestation.json": "later"})
+			result, err := f.mgr.Exec(context.Background(), f.id, model.ExecRequest{Command: []string{"/bin/true"}})
+			require.NoError(t, err, "exec must reach the guest")
+			require.Equal(t, 0, result.ExitCode)
+			require.Equal(t, tc.want, readStaged(t, f, "attestation.json"), "exec must respect the launch delivery")
+			require.Equal(t, "fixed", readStaged(t, f, "evidence.json"))
+			if tc.review {
+				_, err := f.mgr.SyncWorktree(context.Background(), f.id, model.WorktreeSyncOptions{Force: true})
+				require.ErrorIs(t, err, model.ErrSandboxSyncUnsupported)
+				require.Equal(t, "at launch", readStaged(t, f, "attestation.json"))
+			}
+		})
+	}
 }

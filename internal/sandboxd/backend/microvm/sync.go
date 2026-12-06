@@ -82,6 +82,12 @@ func (m *Manager) SyncWorktree(ctx context.Context, id string, opts model.Worktr
 // run takes the same lock: a classification read while another sync was
 // applying would describe a tree that never existed.
 func (m *Manager) syncLocked(ctx context.Context, sb *sandbox, opts model.WorktreeSyncOptions) (*model.WorktreeSyncReport, error) {
+	// A sealed input is a launch-time snapshot even on a shared-directory
+	// backend. Refuse explicit sync; pre-exec already treats unsupported
+	// delivery as a no-op and proceeds through the normal guest transport.
+	if sb.reviewLease {
+		return nil, fmt.Errorf("%w: a review lease is fixed at launch", ErrSyncUnsupported)
+	}
 	staged := stagedTreePath(sb.dir)
 	if staged == "" {
 		return nil, fmt.Errorf("%w: backend %q delivers the worktree as a "+
