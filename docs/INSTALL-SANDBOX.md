@@ -496,6 +496,8 @@ machine-wide, content-addressed cache instead:
 | macOS | `~/Library/Caches/mgit/bases` |
 | override | `MGIT_BASE_CACHE=/absolute/path` |
 
+Before a libkrun review launch, the daemon gives its own group read access to the composed base. The default cache sits under a directory only you can enter; if you point `MGIT_BASE_CACHE` at a directory other users can reach, members of the daemon's group can read the cached base.
+
 Your repository keeps the pinned **digest** and no base bytes. The cache is
 keyed by that digest, so:
 
