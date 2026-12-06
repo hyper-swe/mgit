@@ -30,3 +30,5 @@ the review's files, and that the seal holds.
 
 **Note for an operator.** With `MGIT_BASE_CACHE` pointed at a directory other users can reach, members of the daemon's
 group can read a base after a review launch. The default cache sits under a directory only its owner can enter.
+
+**Grant refused.** A review launch whose base the grant refuses releases the staging directory, so teardown can remove it. `TestCreateVM_AReviewLaunchTheGrantRefusesReleasesTheStage` failed first in CI run 47641922298 at 58955b0 (tests alone).

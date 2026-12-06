@@ -163,6 +163,7 @@ func (h *Hypervisor) CreateVM(cfg microvm.VMConfig) (microvm.VM, error) {
 		return nil, err
 	}
 	if err := grantReviewBase(cfg); err != nil {
+		releaseLeaseStage(sealedStage)
 		return nil, err
 	}
 	return &krunVM{
