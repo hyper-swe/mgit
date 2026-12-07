@@ -7,22 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Task rows now say whether they were delivered to the host: a `delivery` field
-  (`delivered`, `undelivered` or `unknown`) in `show --task-id`, `log
-  --task-id`, `export --format json`, the HTTP task-commits endpoint and the MCP
-  `mgit_log` and `mgit_export` tools, and on `show <hash>`. Text output marks the
-  rows that are not delivered, and `verify --task-id` counts them. Refs:
-  MGIT-323.6
-
-### Changed
-
-- Bundles are written as version 2, which adds the `delivery` label to each row.
-  `import` accepts versions 1 and 2 and gives imported rows no delivery from
-  either. mgit releases up to and including 0.8.2 refuse a version 2 bundle
-  (`unsupported version`).
-
 ## [0.8.2] - 2026-12-06
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and
@@ -31,6 +15,9 @@ vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
 This release contains security fixes. We recommend that all users upgrade.
 
 ### Fixed
+
+- After a tracked directory was replaced by a file of the same name, `mgit add
+  .` followed by `mgit commit` failed with `not a directory`. Refs: MGIT-280
 
 - On the libkrun backend, the review daemon now configures a reviewer user of
   its own (id 64999) in the daemon's group, and the credential file's group
