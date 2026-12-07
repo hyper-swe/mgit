@@ -16,9 +16,6 @@ This release contains security fixes. We recommend that all users upgrade.
 
 ### Fixed
 
-- After a tracked directory was replaced by a file of the same name, `mgit add
-  .` followed by `mgit commit` failed with `not a directory`. Refs: MGIT-280
-
 - On the libkrun backend, the review daemon now configures a reviewer user of
   its own (id 64999) in the daemon's group, and the credential file's group
   follows. The composed base is a host directory with no permission for other
