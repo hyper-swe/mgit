@@ -1153,6 +1153,6 @@ jobs:
         env:
           # The image this release vouches for (release-base.json); it carries
           # /bin/sh and coreutils, which the e2e needs. Refs: MGIT-273, MGIT-219
-          MGIT_E2E_CONTAINER_IMAGE: debian:12@sha256:2c037a04925515fdd6ea85ea14a682d0e79931f5e9f5d07b6dbfc6ba12f9e858
+          MGIT_E2E_CONTAINER_IMAGE: debian:12@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
         run: |
           go test -run 'TestE2E_Container' ./internal/sandboxd/backend/container/ -count=1 -v
