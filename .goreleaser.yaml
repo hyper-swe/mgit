@@ -209,6 +209,9 @@ checksum:
     - glob: ./dist-sources/*
 
 changelog:
+  # v0.8.2's notes are the release header alone, which opens with that
+  # release's sentence; other tags keep the generated list. Refs: MGIT-348
+  disable: '{{ eq .Tag "v0.8.2" }}'
   sort: asc
   filters:
     exclude:
@@ -236,6 +239,10 @@ release:
   prerelease: auto
   name_template: "mgit {{.Tag}}"
   header: |
+    {{ if eq .Tag "v0.8.2" -}}
+    This release contains security fixes. We recommend that all users upgrade.
+
+    {{ end -}}
     ## mgit — a sandboxed, checkpointed working substrate for LLM coding agents
 
     mgit gives a coding agent two things together: **containment** — its untrusted code (npm/pip installs, builds, tests) runs in a disposable per-task microVM, not on your machine — and a **checkpointed working substrate** — every step is a task-tagged micro-commit in an isolated `.mgit` store that never touches your real `.git`, so you review and land only the squashed result.

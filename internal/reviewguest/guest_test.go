@@ -16,6 +16,7 @@ import (
 const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type fakeMgr struct {
+	delivery model.LeaseDelivery
 	launched []model.SandboxLaunchOptions
 	execs    []model.ExecRequest
 	bounded  []bool      // whether each Exec was given a deadline
@@ -38,7 +39,7 @@ func (f *fakeMgr) Launch(_ context.Context, o model.SandboxLaunchOptions) (*mode
 	if f.err != nil {
 		return nil, f.err
 	}
-	info := &model.SandboxInfo{ID: "sb1", Backend: f.backend, WorktreePath: o.WorktreePath, NetworkMode: o.Network.Mode}
+	info := &model.SandboxInfo{ID: "sb1", Backend: f.backend, LeaseDelivery: f.delivery, WorktreePath: o.WorktreePath, NetworkMode: o.Network.Mode}
 	if f.reportNet != nil {
 		info.NetworkMode, info.NetworkAllowlist = f.reportNet.Mode, f.reportNet.Allowlist
 	}
@@ -102,7 +103,7 @@ func TestProvision_LaunchesTheLeaseDirWithNoNetworkAndNoRepo(t *testing.T) {
 	o := m.launched[0]
 	if o.CPUs != ReviewCPUs || o.MemoryMB != ReviewMemoryMB || o.CPUs <= 0 || o.MemoryMB <= 0 ||
 		o.WorktreePath != s.Lease.Dir() || o.ImageRef != s.Lease.Image() ||
-		o.Network.Mode != model.NetworkModeNone || !o.NoGuestRepo || o.ConfineAgent || len(o.PublishPorts) != 0 {
+		o.Network.Mode != model.NetworkModeNone || !o.NoGuestRepo || !o.ReviewLease || o.ConfineAgent || len(o.PublishPorts) != 0 {
 		t.Fatalf("launch options %+v", o)
 	}
 }
@@ -123,7 +124,8 @@ func TestProvision_RefusesBackendsThatShareTheHostDirectoryLive(t *testing.T) {
 }
 
 func TestProvision_RefusesAndRemovesWhenTheLaunchedBackendIsNotTheDeclaredOne(t *testing.T) {
-	m := &fakeMgr{backend: model.BackendLibkrun}
+	// Report the expected delivery so only the backend identity differs.
+	m := &fakeMgr{backend: model.BackendLibkrun, delivery: model.LeaseDeliveryLaunchImage}
 	_, err := Provision(context.Background(), m, spec(t))
 	if err == nil || code(t, err) != reviewprep.CodePolicyUnenforcable {
 		t.Fatalf("err=%v", err)
@@ -186,7 +188,7 @@ func TestProvision_SealsTheLeaseInTheGuestForTheReviewerGroup(t *testing.T) {
 	}
 	r := m.execs[0]
 	att := s.Lease.Attestation()
-	want := []string{"/sbin/mgit-guest", "review-seal", "--gid", "65534", "--evidence-sha256", att.BundleSHA256, s.Lease.Dir()}
+	want := []string{"/sbin/mgit-guest", "review-seal", "--delivery", "launch-image", "--gid", "65534", "--evidence-sha256", att.BundleSHA256, s.Lease.Dir()}
 	if !reflect.DeepEqual(r.Command, want) || !r.AsRoot || len(r.Env) != 0 || r.Timeout <= 0 {
 		t.Fatalf("seal exec %+v", r)
 	}

@@ -19,6 +19,16 @@ func TestVMConfig_TheGuestRepoIsOnByDefault(t *testing.T) {
 	assert.True(t, cfg.GuestRepo(), "libkrun, vzf and firecracker deliver the repo unless told not to")
 }
 
+// FEAT-3.347.1.11: a review lease is staged as its own files, so the launch's
+// word that the worktree is a lease has to reach the backend's VM config, and
+// stay off for every other guest.
+func TestVMConfig_CarriesTheReviewLeaseFlagToTheBackend(t *testing.T) {
+	on := vmConfig("id", "/state", model.SandboxLaunchOptions{TaskID: "T-1", WorktreePath: "/w", ReviewLease: true}, ImagePaths{}, "", "/store")
+	assert.True(t, on.ReviewLease)
+	off := vmConfig("id", "/state", model.SandboxLaunchOptions{TaskID: "T-1", WorktreePath: "/w"}, ImagePaths{}, "", "/store")
+	assert.False(t, off.ReviewLease)
+}
+
 func TestVMConfig_NoGuestRepoTurnsItOff(t *testing.T) {
 	cfg := vmConfig("id", "/state", model.SandboxLaunchOptions{TaskID: "T-1", WorktreePath: "/w", NoGuestRepo: true}, ImagePaths{}, "", "/store")
 	assert.True(t, cfg.NoGuestRepo)

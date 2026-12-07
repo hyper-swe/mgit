@@ -266,6 +266,12 @@ func run(args []string, out, logSink io.Writer) int {
 		// unserved rather than issuing anything unkeyed.
 		var reviewSvc *reviewsvc.Service
 		var reviewCfg reviewsvc.RunnerConfig
+		// The land path creates that key on first use, but it is wired later
+		// in this start. Without this the first daemon on a new host root
+		// served no review until it was restarted. Refs: FEAT-3.347.1.8
+		if _, kerr := loadOrGenerateAttestor(opts.hostRoot, clock, logger); kerr != nil {
+			logger.Warn("the host attestation key is not available", "reason", kerr.Error())
+		}
 		if rs, rerr := reviewsvc.New(opts.hostRoot, clock); rerr != nil {
 			logger.Warn("review prepare is not served", "reason", rerr.Error())
 		} else {
@@ -278,11 +284,12 @@ func run(args []string, out, logSink io.Writer) int {
 			// egress policy goes behind the host egress stack wired below;
 			// where this daemon has none, such a review is refused rather
 			// than run without it.
-			bindings, berr := reviewBindings(opts.reviewCredFD, opts.reviewCredRef, logger)
+			runCfg, berr := reviewRunnerConfig(manager, reviewBackendName(context.Background(), opts.backend),
+				os.Getuid(), os.Getgid(), opts.reviewCredFD, opts.reviewCredRef, logger)
 			if berr != nil {
 				logger.Error("review run is not served", "reason", berr.Error())
 			} else {
-				reviewCfg = reviewsvc.RunnerConfig{Manager: manager, Backend: reviewBackendName(context.Background(), opts.backend), Bindings: bindings}
+				reviewCfg = runCfg
 				rs.WithMapLoader(reviewbind.LoadMap).WithRunner(reviewCfg)
 				dcfg.ReviewRunner = rs
 				reviewSvc = rs

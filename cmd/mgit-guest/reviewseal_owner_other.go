@@ -9,3 +9,5 @@ func ownedByRootWithGroup(string, int) error {
 }
 
 func isRootOwned(string) bool { return false }
+
+func copyOwner(string, int, int) error { return errors.New("the review seal requires a Linux guest") }
