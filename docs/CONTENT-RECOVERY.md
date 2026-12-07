@@ -42,7 +42,7 @@ apply a row.
 
 Bundles are written as version 2, which carries the label under the manifest
 checksum. `mgit import` accepts versions 1 and 2 and trusts neither label:
-imported rows read `unknown`. mgit releases up to and including 0.8.1 refuse a
+imported rows read `unknown`. mgit releases up to and including 0.8.2 refuse a
 version 2 bundle with `unsupported version`.
 
 ## Preserve inspected files as a new task
