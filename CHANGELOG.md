@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status` and `git diff` in the guest show edits to them. Other ignored files
   are still delivered and left out of the base. Refs: FEAT-6.114.5
 
+## [0.8.2] - 2026-12-06
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
+This release contains security fixes. We recommend that all users upgrade.
+
+## [0.8.0] - 2026-11-24
+
 ### Changed
 
 - The message mgit generates for `mgit squash` and `mgit export --format git`
