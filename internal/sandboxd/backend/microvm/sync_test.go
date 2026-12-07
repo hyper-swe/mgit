@@ -348,6 +348,15 @@ func TestExecPreservesReviewLeaseButRefreshesOrdinaryWorktree(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSyncFixtureForDelivery(t, map[string]string{"attestation.json": "at launch", "evidence.json": "fixed"}, tc.review)
+			// Checked before Exec, so only the launch can have written it. A
+			// review delivery is never synced, so it records no baseline.
+			// Refs: FEAT-3.347.1.12.2.1
+			baseline := filepath.Join(filepath.Dir(f.staged), "sync-manifest.json")
+			if tc.review {
+				require.NoFileExists(t, baseline, "a review launch records no delivery baseline")
+			} else {
+				require.FileExists(t, baseline, "an ordinary launch records what it delivered")
+			}
 			f.mgr.cfg.GuestDialer = &pipeDialer{}
 			writeFiles(t, f.worktree, map[string]string{"attestation.json": "later"})
 			result, err := f.mgr.Exec(context.Background(), f.id, model.ExecRequest{Command: []string{"/bin/sh", "-c", "true"}})
