@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After a tracked directory was replaced by a file of the same name, `mgit add
+  .` followed by `mgit commit` failed with `not a directory`. The files that
+  were under the directory are now recorded as deleted. Adding one of those
+  paths by name works too. Refs: MGIT-280
+
 ## [0.8.2] - 2026-12-06
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and
