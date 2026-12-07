@@ -71,8 +71,21 @@ firecracker kernel is a follow-up; its sha256 pin is the integrity anchor.
 `guest-debs-<arch>.lock` pins the Debian packages that give the glibc guest base `git` and
 `make`. A pin goes stale when the security archive publishes a newer version of a pinned
 package, or when the base image's own `perl-base` moves (the pinned `perl` requires that
-exact version). Re-pin at least monthly, and whenever `guest-debs-check.py` fails or the
-`BUILDER_*` base digest in `pins.env` changes:
+exact version). The guest base has its own image pins in `pins.env`, `GUEST_BASE_*`; the
+kernel and rootfs builds keep `BUILDER_*`.
+
+Two checks report a stale pin:
+
+- **Daily**, `.github/workflows/guest-pins.yml` runs `guest-debs-stale.sh`, which reads the
+  current, signed `bookworm-security` index for both architectures. It exits 0 only when both
+  were checked and neither is stale, 1 when one is stale (the packages are named), and 3 when
+  nothing was found stale but something was NOT CHECKED (a failed fetch, a signature that does
+  not verify, a Release past its `Valid-Until`).
+- **On every change**, CI copies the package list out of the pinned `GUEST_BASE_*` images
+  (`guest-base-files.sh`, which never runs them) and fails when a `.requires` file names a
+  version the image does not carry.
+
+Re-pin at least monthly, and whenever either check fails or a `GUEST_BASE_*` pin changes:
 
 ```
 repin-guest-debs.sh --arch arm64 --main-snapshot <TS> --security-snapshot <TS> \

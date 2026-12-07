@@ -32,12 +32,19 @@ type fakeKrun struct {
 	rootDir    string
 	rootRO     bool
 	sharedDirs map[string]string
+	shares     []fakeShare // every virtiofs share, in the order added
 	workdir    string
 	vsockPaths map[uint32]string
 	vsockHost  map[uint32]bool
 	execPath   string
 	execArgs   []string
 	execEnv    []string
+}
+
+// fakeShare is one virtiofs share the context was given.
+type fakeShare struct {
+	tag      string
+	readOnly bool
 }
 
 // record appends an op and fails it when it is the scripted failure point.
@@ -76,6 +83,7 @@ func (f *fakeKrun) AddVirtiofs(_ uint32, tag, hostDir string, readOnly bool) err
 		f.sharedDirs = make(map[string]string)
 	}
 	f.sharedDirs[tag] = hostDir
+	f.shares = append(f.shares, fakeShare{tag: tag, readOnly: readOnly})
 	return f.record("add_fs:" + tag)
 }
 

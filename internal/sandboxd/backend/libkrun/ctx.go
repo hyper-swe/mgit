@@ -140,14 +140,17 @@ func newGuestCtx(api krunAPI, spec vmSpec, deps netDeps) (*guestCtx, error) {
 // within the complexity budget; it is not independently callable with an
 // unconfigured NIC. Refs: FR-17.3, FR-17.11, FR-17.17
 func (g *guestCtx) configureGuest(spec vmSpec) error {
-	if err := g.api.AddVirtiofs(g.id, rootFSTag, spec.RootDir, spec.RootReadOnly); err != nil {
+	// A review launch has no writable share: this is the host-side control,
+	// so each share added here must honor it. Refs: FEAT-3.347.1.14.1
+	rootReadOnly := spec.RootReadOnly || spec.ReviewLease
+	if err := g.api.AddVirtiofs(g.id, rootFSTag, spec.RootDir, rootReadOnly); err != nil {
 		return fmt.Errorf("libkrun share guest root %s: %w", spec.RootDir, err)
 	}
 	workdir := "/"
 	if spec.WorktreeHostDir != "" {
 		// The SOURCE is the staged tree (SEC-03); the guest mounts it at the
 		// identical path and works there.
-		if err := g.api.AddVirtiofs(g.id, spec.WorktreeTag, spec.WorktreeHostDir, false); err != nil {
+		if err := g.api.AddVirtiofs(g.id, spec.WorktreeTag, spec.WorktreeHostDir, spec.ReviewLease); err != nil {
 			return fmt.Errorf("libkrun share worktree %s: %w", spec.WorktreeHostDir, err)
 		}
 		workdir = spec.WorktreePath

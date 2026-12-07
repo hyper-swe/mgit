@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -28,11 +29,14 @@ import (
 	"github.com/hyper-swe/mgit/internal/reviewprep"
 )
 
-// launchTimeBackend is the one backend that delivers the worktree as a block
-// image built at launch. The others (libkrun, vzf, container) share the host
-// directory live, so a write in the guest could reach the lease, and hyperv's
-// delivery is not shown to be a copy; each is refused rather than assumed.
-const launchTimeBackend = model.BackendKVM
+// ReviewDelivery resolves the manager's trusted declaration. Only KVM has
+// an established delivery contract without an explicit declaration.
+func ReviewDelivery(backend string, declared model.LeaseDelivery) (model.LeaseDelivery, bool) {
+	if backend == model.BackendKVM {
+		return model.LeaseDeliveryLaunchImage, declared == "" || declared == model.LeaseDeliveryLaunchImage
+	}
+	return declared, backend != "" && declared == model.LeaseDeliveryReadonlyCopy
+}
 
 // guestBinary is where the guest image installs the launcher.
 const guestBinary = "/sbin/mgit-guest"
@@ -61,8 +65,9 @@ var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Spec is what Provision needs.
 type Spec struct {
-	// Backend is the backend the manager reports; it must be launch-time.
-	Backend string
+	// Backend and LeaseDelivery are supplied by the configured manager.
+	Backend       string
+	LeaseDelivery model.LeaseDelivery
 	// Lease is the sealed, verified lease the guest is built from; the image
 	// is the one its attestation was issued for.
 	Lease  *Lease
@@ -119,9 +124,19 @@ func refuse(code, detail string) *reviewprep.Error {
 	return &reviewprep.Error{Schema: reviewprep.ErrorSchema, Code: code, Phase: "prepare", Detail: detail}
 }
 
+// sealCommand encodes the verified delivery for this launch.
+func sealCommand(s Spec, delivery string) []string {
+	cmd := []string{guestBinary, "review-seal", "--delivery", delivery}
+	if delivery == "readonly-copy" {
+		cmd = append(cmd, "--owner-uid", strconv.Itoa(os.Geteuid()), "--uid", strconv.Itoa(s.UID))
+	}
+	return append(cmd, "--gid", strconv.Itoa(s.GID), "--evidence-sha256", s.Lease.att.BundleSHA256, s.Lease.dir)
+}
+
 // Provision launches the review guest on the lease directory, or refuses.
 func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, error) {
-	if s.Backend != launchTimeBackend {
+	delivery, ok := ReviewDelivery(s.Backend, s.LeaseDelivery)
+	if !ok {
 		return nil, refuse(reviewprep.CodePolicyUnenforcable,
 			fmt.Sprintf("backend %q does not deliver the bundle as a launch-time image", s.Backend))
 	}
@@ -145,18 +160,23 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 		ImageRef:     s.Lease.image,
 		Network:      network,
 		NoGuestRepo:  true,
+		ReviewLease:  true,
 		CPUs:         ReviewCPUs,
 		MemoryMB:     ReviewMemoryMB,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("review guest launch: %w", err)
 	}
-	if info.Backend != launchTimeBackend {
+	if info == nil {
+		return nil, refuse(reviewprep.CodePolicyUnenforcable, "the manager returned no launch record")
+	}
+	legacyImage := info.Backend == model.BackendKVM && delivery == model.LeaseDeliveryLaunchImage && info.LeaseDelivery == ""
+	if info.Backend != s.Backend || (!legacyImage && info.LeaseDelivery != delivery) {
 		// The manager is not the backend the caller declared; do not run a
 		// reviewer on a live share.
 		_ = mgr.Remove(ctx, info.ID, true)
 		return nil, refuse(reviewprep.CodePolicyUnenforcable,
-			fmt.Sprintf("the launched backend %q is not a launch-time image", info.Backend))
+			fmt.Sprintf("the launched backend %q did not confirm the configured review delivery", info.Backend))
 	}
 	g := &Guest{ID: info.ID, LeaseDir: s.Lease.dir, uid: s.UID, gid: s.GID, mgr: mgr}
 	if s.Egress != nil {
@@ -176,7 +196,7 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 	// Hand the lease to the reviewer's group, root-owned: the reviewer reads
 	// what it was given and owns none of it. Fail closed on any trouble.
 	seal, err := mgr.Exec(ctx, info.ID, model.ExecRequest{
-		Command: []string{guestBinary, "review-seal", "--gid", strconv.Itoa(s.GID), "--evidence-sha256", s.Lease.att.BundleSHA256, s.Lease.dir},
+		Command: sealCommand(s, string(delivery)),
 		AsRoot:  true, Timeout: sealLimit,
 	})
 	if err != nil || seal.ExitCode != 0 {

@@ -35,10 +35,21 @@ const (
 	// Linux, Hypervisor.framework on macOS/arm64), opt-in at build time
 	// via the "libkrun" tag. Refs: ADR-010
 	BackendLibkrun = "libkrun"
+	// LibkrunReviewerUID is the user id of the reviewer in a libkrun review
+	// guest. It is never the daemon's own: the reviewer reads the composed
+	// base through the daemon's group and owns none of it.
+	// Refs: FEAT-3.347.1.13
+	LibkrunReviewerUID = 64999
 	// BackendContainer is the reduced-isolation fallback, permitted only
 	// with explicit acknowledgment recorded in the audit trail.
 	BackendContainer = "container"
 )
+
+// LibkrunReviewerGroup is the group a libkrun reviewer runs in, and the group
+// the composed base grants read and search, for a daemon whose group is
+// daemonGID. Both sides ask here, so they cannot name different groups.
+// Refs: FEAT-3.347.1.13
+func LibkrunReviewerGroup(daemonGID int) int { return daemonGID }
 
 // Sandbox lifecycle states, derived from the latest sandbox_events row
 // (FR-17.18); never stored mutably. Refs: FR-17.9, FR-17.18
@@ -259,6 +270,13 @@ type SandboxLaunchOptions struct {
 	// given a fresh one: the delivered files as a single base commit, with
 	// none of the host's history (FEAT-6.114.1).
 	NoGuestRepo bool `json:"no_guest_repo,omitempty"`
+	// ReviewLease marks the worktree as a sealed review lease: the delivered
+	// tree is the lease's own files, with no private store laid in, because
+	// the review guest commits nothing and the in-guest seal takes only
+	// regular files. It is set inside the daemon by the review launch and is
+	// not part of the control-protocol request, so no client can send it and
+	// the wire shape is unchanged. Refs: FEAT-3.347.1.11
+	ReviewLease bool `json:"-"`
 }
 
 // Validate checks launch options: task binding, worktree path,
@@ -301,6 +319,15 @@ func nestField(parent string, err error) error {
 	return err
 }
 
+// LeaseDelivery describes how the manager delivered the review lease.
+type LeaseDelivery string
+
+// Lease delivery modes identify how a review guest receives its sealed lease.
+const (
+	LeaseDeliveryLaunchImage  LeaseDelivery = "launch-image"
+	LeaseDeliveryReadonlyCopy LeaseDelivery = "readonly-copy"
+)
+
 // SandboxInfo describes one registered sandbox. State is derived from
 // the latest sandbox_events row, never stored mutably. NetworkMode and
 // NetworkAllowlist mirror the immutable launch-time policy so audits
@@ -309,15 +336,17 @@ func nestField(parent string, err error) error {
 // via List+Remove (FR-17.9). Wraps backend types — no VMM or go-git
 // types are exposed. Refs: FR-17.1, FR-17.18
 type SandboxInfo struct {
-	ID               string   `json:"id"`      // ULID
-	TaskID           string   `json:"task_id"` // bound task (FR-17.1)
-	WorktreePath     string   `json:"worktree_path"`
-	Backend          string   `json:"backend"`                     // BackendKVM | BackendVZF | BackendHyperV | BackendContainer
-	ImageDigest      string   `json:"image_digest"`                // sha256 of rootfs image
-	NetworkMode      string   `json:"network_mode"`                // NetworkModeNone | NetworkModeAllowlist | NetworkModeOpen
-	NetworkAllowlist []string `json:"network_allowlist,omitempty"` // immutable launch-time allowlist (FR-17.7)
-	State            string   `json:"state"`                       // derived (StateCreated..StateDestroyed)
-	MemoryMB         int      `json:"memory_mb,omitempty"`         // effective memory cap; feeds the FR-17.26 ceiling
+	// LeaseDelivery records the actual launch result and is not a wire field.
+	LeaseDelivery    LeaseDelivery `json:"-"`
+	ID               string        `json:"id"`      // ULID
+	TaskID           string        `json:"task_id"` // bound task (FR-17.1)
+	WorktreePath     string        `json:"worktree_path"`
+	Backend          string        `json:"backend"`                     // BackendKVM | BackendVZF | BackendHyperV | BackendContainer
+	ImageDigest      string        `json:"image_digest"`                // sha256 of rootfs image
+	NetworkMode      string        `json:"network_mode"`                // NetworkModeNone | NetworkModeAllowlist | NetworkModeOpen
+	NetworkAllowlist []string      `json:"network_allowlist,omitempty"` // immutable launch-time allowlist (FR-17.7)
+	State            string        `json:"state"`                       // derived (StateCreated..StateDestroyed)
+	MemoryMB         int           `json:"memory_mb,omitempty"`         // effective memory cap; feeds the FR-17.26 ceiling
 	// CPUs and DiskQuotaMB complete the EFFECTIVE resource caps this sandbox
 	// runs under (declared at launch or filled from host policy). They are
 	// reported so an agent can SEE its ceiling — `mgit sandbox status`, the
