@@ -242,6 +242,10 @@ jobs:
   libkrun:
     name: libkrun backend (tagged build, macOS)
     runs-on: macos-26
+    # A bound of the job's own, not the six-hour default. It leaves room for
+    # the libkrun install's three attempts of 900 s each.
+    # Refs: FEAT-3.347.1.18.1
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -280,7 +284,7 @@ jobs:
       - name: Install libkrun (bottled)
         run: bash scripts/ci/install-libkrun-brew.sh
 
-      - name: Build, vet and test the tagged path
+      - name: Build, vet and test the tagged path, then the full suite
         # DYLD_FALLBACK_LIBRARY_PATH: libkrun dlopens libkrunfw by leaf name
         # (ADR-010 packaging finding).
         run: |
