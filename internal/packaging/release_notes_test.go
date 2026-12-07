@@ -100,8 +100,16 @@ func TestReleaseNotes_ChangelogSectionsForV080AndV082(t *testing.T) {
 	// Every newest release section states what linux_arm64 was checked for.
 	const platform = "`linux_arm64` is build-verified and not boot-verified: its build, tests and\n" +
 		"vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest."
-	assert.Equal(t, platform+"\n\n"+releaseSentence, changelogSection(t, text, "0.8.2"))
+	// 0.8.2 opens with those two paragraphs, then lists exactly the two fixes it
+	// ships; nothing is left waiting under Unreleased.
+	lead, fixed, found := strings.Cut(changelogSection(t, text, "0.8.2"), "\n\n### Fixed\n\n")
+	require.True(t, found, "0.8.2 has no Fixed list")
+	assert.Equal(t, platform+"\n\n"+releaseSentence, lead)
+	assert.Equal(t, 2, strings.Count("\n"+fixed, "\n- "), "0.8.2 lists two fixes")
+	assert.Contains(t, fixed, "Refs: FEAT-3.347.1.13")
+	assert.Contains(t, fixed, "Refs: FEAT-6.114.5")
+	assert.NotContains(t, fixed, "\n### ", "no other list under 0.8.2")
+	assert.Empty(t, changelogSection(t, text, "Unreleased"))
 	// The rollback message change shipped in v0.8.0.
 	assert.Contains(t, changelogSection(t, text, "0.8.0"), "rolled back step N")
-	assert.NotContains(t, changelogSection(t, text, "Unreleased"), "rolled back step N")
 }
