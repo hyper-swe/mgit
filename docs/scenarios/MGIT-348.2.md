@@ -15,3 +15,10 @@ correctly placed entry.
    its two statements and exactly its two fixes. — same test
 3. The entry that shipped in v0.8.0 stays under 0.8.0 and out of Unreleased. —
    same test
+
+## Runs
+
+- Entry under Unreleased: passed (commit `d4aaa1c`, run `47874746112`).
+- Entry inside 0.8.2: failed on "0.8.2 lists two fixes" (commit `6a9560b`, run
+  `47875089895`).
+- Changelog as on main: passed (commit `9e9eeb0`, run `47875276061`).
