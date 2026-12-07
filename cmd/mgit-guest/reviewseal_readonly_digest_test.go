@@ -34,3 +34,22 @@ func TestReviewSeal_ReadonlyCopyRefusesChangedEvidenceOnTheDigest(t *testing.T) 
 		t.Fatalf("refused for another reason than the digest: %s", e.String())
 	}
 }
+
+// A delivery mode the guest does not know is refused with a usage error, after
+// the digest check and before anything is sealed: nothing is chowned and the
+// lease is not treated as a launch image.
+// Refs: FEAT-3.347.1.12.3
+func TestReviewSeal_UnknownDeliveryIsRefusedAndSealsNothing(t *testing.T) {
+	for _, mode := range []string{"", "readonly", "launch-image ", "READONLY-COPY"} {
+		d := lease(t)
+		chowned := 0
+		chown := func(string, int, int) error { chowned++; return nil }
+		owned := func(string, int) error { return nil }
+		var e bytes.Buffer
+		args := append([]string{"--delivery", mode}, sealArgs(d, 5)...)
+		code := reviewSealWith(args, &e, chown, owned)
+		if code != 2 || chowned != 0 || !strings.Contains(e.String(), "unknown lease delivery") {
+			t.Fatalf("delivery %q: exit %d, %d chowns: %s", mode, code, chowned, e.String())
+		}
+	}
+}
