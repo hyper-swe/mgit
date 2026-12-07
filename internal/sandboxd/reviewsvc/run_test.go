@@ -23,6 +23,8 @@ import (
 // seal step.
 type runMgr struct {
 	mu       sync.Mutex
+	delivery model.LeaseDelivery
+	noRecord bool
 	backend  string
 	launched []model.SandboxLaunchOptions
 	execs    []model.ExecRequest
@@ -35,7 +37,10 @@ func (m *runMgr) Launch(_ context.Context, o model.SandboxLaunchOptions) (*model
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.launched = append(m.launched, o)
-	return &model.SandboxInfo{ID: "sb-run", Backend: m.backend, WorktreePath: o.WorktreePath}, nil
+	if m.noRecord {
+		return nil, nil
+	}
+	return &model.SandboxInfo{ID: "sb-run", Backend: m.backend, LeaseDelivery: m.delivery, WorktreePath: o.WorktreePath}, nil
 }
 func (m *runMgr) List(context.Context) ([]model.SandboxInfo, error) { return nil, nil }
 func (m *runMgr) Exec(_ context.Context, _ string, r model.ExecRequest) (*model.ExecResult, error) {
@@ -589,5 +594,92 @@ func TestRunReview_AnExpiredAttestationIsRefusedAtRunTime(t *testing.T) {
 	e := envelopeOf(t, err)
 	if e.Code != reviewprep.CodeAttestationInvalid || usedRecords(t, r.root) != 0 || len(r.mgr.launched) != 0 {
 		t.Fatalf("envelope %+v consumed=%d", e, usedRecords(t, r.root))
+	}
+}
+
+func TestReviewDeliveryContract(t *testing.T) {
+	const copyDelivery = model.LeaseDeliveryReadonlyCopy
+	for _, tc := range []struct {
+		name                string
+		declared, actual    model.LeaseDelivery
+		wantLaunch, wantRun bool
+	}{
+		{"verified copy", copyDelivery, copyDelivery, true, true},
+		{"missing declaration", "", copyDelivery, false, false},
+		{"missing launch evidence", copyDelivery, "", true, false},
+		{"different launch evidence", copyDelivery, model.LeaseDeliveryLaunchImage, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := prepared(t)
+			r.mgr.backend, r.mgr.delivery = model.BackendLibkrun, tc.actual
+			r.svc.WithRunner(RunnerConfig{Manager: r.mgr, Backend: r.mgr.backend, LeaseDelivery: tc.declared})
+			result, err := r.run(t)
+			if tc.wantRun {
+				if err != nil {
+					t.Fatalf("verified delivery refused: %v", err)
+				}
+				if result.ExitCode != 0 || string(result.Stdout) != "verdict" {
+					t.Fatalf("unexpected reviewer result: %+v", result)
+				}
+				found := false
+				for _, call := range r.mgr.execs {
+					if strings.Contains(strings.Join(call.Command, " "), "review-seal --delivery readonly-copy ") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatal("review did not seal the declared delivery")
+				}
+			} else {
+				e := envelopeOf(t, err)
+				if e.Code != reviewprep.CodePolicyUnenforcable || e.ReviewerStarted || len(r.mgr.execs) != 0 {
+					t.Fatalf("unexpected refusal or guest execution: %+v", e)
+				}
+			}
+			if (len(r.mgr.launched) == 1) != tc.wantLaunch || len(r.mgr.removed) != len(r.mgr.launched) {
+				t.Fatalf("launches %d removals %d", len(r.mgr.launched), len(r.mgr.removed))
+			}
+		})
+	}
+}
+
+func TestReviewDeliveryLaunchRecord(t *testing.T) {
+	const image, copyMode = model.LeaseDeliveryLaunchImage, model.LeaseDeliveryReadonlyCopy
+	const kvm, other = model.BackendKVM, model.BackendLibkrun
+	for _, tc := range []struct {
+		name, configured, reported string
+		declared, actual           model.LeaseDelivery
+		noRecord, wantRun          bool
+		launches, removals         int
+	}{
+		{"explicit launch image", kvm, kvm, image, image, false, true, 1, 1},
+		{"KVM declares a copy", kvm, kvm, copyMode, copyMode, false, false, 0, 0},
+		{"unnamed backend", "", other, copyMode, copyMode, false, false, 0, 0},
+		{"unexpected KVM copy", kvm, kvm, "", copyMode, false, false, 1, 1},
+		{"different backend with matching delivery", other, kvm, copyMode, copyMode, false, false, 1, 1},
+		{"missing record", other, other, copyMode, copyMode, true, false, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := prepared(t)
+			r.mgr.backend, r.mgr.delivery, r.mgr.noRecord = tc.reported, tc.actual, tc.noRecord
+			r.svc.WithRunner(RunnerConfig{Manager: r.mgr, Backend: tc.configured, LeaseDelivery: tc.declared})
+			result, err := r.run(t)
+			if tc.wantRun {
+				if err != nil || result == nil || result.ExitCode != 0 || string(result.Stdout) != "verdict" {
+					t.Fatalf("got result %+v, err %v", result, err)
+				}
+			} else {
+				e := envelopeOf(t, err)
+				if e.Code != reviewprep.CodePolicyUnenforcable || e.ReviewerStarted || len(r.mgr.execs) != 0 {
+					t.Fatalf("unexpected refusal %+v or execs %d", e, len(r.mgr.execs))
+				}
+			}
+			if len(r.mgr.launched) != tc.launches || len(r.mgr.removed) != tc.removals {
+				t.Fatalf("launches %d, removals %v", len(r.mgr.launched), r.mgr.removed)
+			}
+			if tc.removals == 1 && r.mgr.removed[0] != "sb-run" {
+				t.Fatalf("removed a different guest: %v", r.mgr.removed)
+			}
+		})
 	}
 }

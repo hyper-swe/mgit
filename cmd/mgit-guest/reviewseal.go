@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 
 	"github.com/hyper-swe/mgit/internal/reviewlaunch"
 )
@@ -44,6 +45,9 @@ func reviewSealWith(args []string, stderr io.Writer, chown func(path string, uid
 	fs := flag.NewFlagSet("review-seal", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	gid := fs.Int("gid", 0, "the reviewer's group id (above zero)")
+	delivery := fs.String("delivery", "launch-image", "how the host delivered the lease")
+	reviewerUID := fs.Int("uid", -1, "reviewer user id")
+	ownerUID := fs.Int("owner-uid", -1, "host lease owner user id")
 	evidence := fs.String("evidence-sha256", "", "the sha256 the attestation names for evidence.json")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -58,6 +62,18 @@ func reviewSealWith(args []string, stderr io.Writer, chown func(path string, uid
 	if err := checkEvidence(fs.Arg(0), *evidence); err != nil {
 		fmt.Fprintln(stderr, "review-seal:", err)
 		return 1
+	}
+	switch *delivery {
+	case "readonly-copy":
+		if err := checkReadonlyCopy(fs.Arg(0), *reviewerUID, *ownerUID, *gid, copyOwner, probeCopy); err != nil {
+			fmt.Fprintln(stderr, "review-seal:", err)
+			return 1
+		}
+		return 0
+	case "launch-image":
+	default:
+		fmt.Fprintln(stderr, "review-seal: unknown lease delivery")
+		return 2
 	}
 	if err := sealLease(fs.Arg(0), *gid, chown); err != nil {
 		fmt.Fprintln(stderr, "review-seal:", err)
@@ -78,25 +94,9 @@ func sealLease(dir string, gid int, chown func(path string, uid, gid int) error)
 	if gid <= 0 {
 		return errors.New("the reviewer's group id must be above zero")
 	}
-	fi, err := os.Lstat(dir)
-	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
-		return errors.New("the lease is not a directory")
-	}
-	ents, err := os.ReadDir(dir)
-	if err != nil || len(ents) == 0 || len(ents) > 9 {
-		return errors.New("the lease must hold a few regular files")
-	}
-	var files []string
-	for _, e := range ents {
-		if isLostAndFound(dir, e) {
-			continue
-		}
-		p := filepath.Join(dir, e.Name())
-		fi, err := os.Lstat(p)
-		if err != nil || !fi.Mode().IsRegular() {
-			return fmt.Errorf("%s is not a regular file", e.Name())
-		}
-		files = append(files, p)
+	files, err := leaseFiles(dir)
+	if err != nil {
+		return err
 	}
 	for _, p := range files {
 		if err := chown(p, 0, gid); err != nil {
@@ -110,6 +110,32 @@ func sealLease(dir string, gid int, chown func(path string, uid, gid int) error)
 		return err
 	}
 	return os.Chmod(dir, 0o750) //nolint:gosec // group may enter and read; nobody but root may write
+}
+
+// leaseFiles checks the lease has the expected shape (a real directory holding
+// a few regular files) and lists the files to seal.
+func leaseFiles(dir string) ([]string, error) {
+	fi, err := os.Lstat(dir)
+	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("the lease is not a directory")
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil || len(ents) == 0 || len(ents) > 9 {
+		return nil, errors.New("the lease must hold a few regular files")
+	}
+	var files []string
+	for _, e := range ents {
+		if isLostAndFound(dir, e) {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		fi, err := os.Lstat(p)
+		if err != nil || !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is not a regular file", e.Name())
+		}
+		files = append(files, p)
+	}
+	return files, nil
 }
 
 // verifySealed checks the owner and the mode of the directory and of every file in it.
@@ -154,6 +180,60 @@ func hasMode(path string, want os.FileMode) error {
 // lostFoundRootOwned says whether a lost+found is owned by uid 0. It is a
 // variable so the rule can be tested by a user who cannot make a root-owned one.
 var lostFoundRootOwned = isRootOwned
+
+// checkReadonlyCopy never adjusts the staged lease. Its two regular files
+// and their directory must already have exactly the declared owner and modes.
+func checkReadonlyCopy(dir string, reviewer, owner, gid int, ownership func(string, int, int) error, probe func(string) error) error {
+	if reviewer <= 0 || owner < 0 || reviewer == owner || gid <= 0 {
+		return errors.New("the read-only lease requires a distinct reviewer and a known owner and group")
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return errors.New("expected a real lease directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) != 2 || entries[0].Name() != "attestation.json" || entries[1].Name() != "evidence.json" {
+		return errors.New("the read-only lease must contain only attestation.json and evidence.json")
+	}
+	check := func(p string, mode os.FileMode) error {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if fi.Mode() != mode {
+			return fmt.Errorf("unexpected mode on %s", filepath.Base(p))
+		}
+		return ownership(p, owner, gid)
+	}
+	if err := check(dir, os.ModeDir|0550); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := check(filepath.Join(dir, e.Name()), 0440); err != nil {
+			return err
+		}
+	}
+	if err := probe(dir); !errors.Is(err, syscall.EROFS) {
+		if err != nil {
+			return fmt.Errorf("cannot confirm read-only delivery: %w", err)
+		}
+		return errors.New("the delivered lease is writable")
+	}
+	return nil
+}
+
+func probeCopy(dir string) error {
+	f, err := os.OpenFile(filepath.Join(dir, ".review-seal-probe"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) //nolint:gosec // fixed name in a validated staged lease
+	if err != nil {
+		return err
+	}
+	// Successful creation always means refusal, irrespective of close errors.
+	_ = f.Close()
+	return nil
+}
 
 // isLostAndFound reports whether e is the directory a filesystem keeps at its
 // root: named exactly lost+found, a real directory (not a link), empty, and

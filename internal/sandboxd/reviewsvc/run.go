@@ -25,6 +25,8 @@ type RunnerConfig struct {
 	// Only a launch-time-image backend is accepted.
 	Manager model.SandboxManager
 	Backend string
+	// LeaseDelivery is the configured manager capability, not a client input.
+	LeaseDelivery model.LeaseDelivery
 	// ReviewerUID and ReviewerGID are the unprivileged identity the reviewer
 	// runs as; zero means 65534 (nobody).
 	ReviewerUID, ReviewerGID int
@@ -90,7 +92,7 @@ func (s *Service) RunReview(ctx context.Context, a controlproto.ReviewRunArgs) (
 	if rn == nil {
 		return nil, reviewprep.Refuse(reviewprep.CodeProfileUnavailable, "this daemon has no review guest backend")
 	}
-	if rn.Backend != model.BackendKVM {
+	if _, ok := reviewguest.ReviewDelivery(rn.Backend, rn.LeaseDelivery); !ok {
 		return nil, reviewprep.Refuse(reviewprep.CodePolicyUnenforcable, "this backend does not deliver the bundle as a launch-time image")
 	}
 	m, err := s.loadMap(a.MappingID)
@@ -129,7 +131,7 @@ func (s *Service) RunReview(ctx context.Context, a controlproto.ReviewRunArgs) (
 		eg = rn.Egress
 	}
 	g, err := reviewguest.Provision(ctx, rn.Manager, reviewguest.Spec{
-		Backend: rn.Backend, Lease: lease, TaskID: "REVIEW-" + a.Lease[:16],
+		Backend: rn.Backend, LeaseDelivery: rn.LeaseDelivery, Lease: lease, TaskID: "REVIEW-" + a.Lease[:16],
 		UID: rn.ReviewerUID, GID: rn.ReviewerGID, Egress: eg,
 	})
 	if err != nil {

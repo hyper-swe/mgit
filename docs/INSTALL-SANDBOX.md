@@ -496,6 +496,8 @@ machine-wide, content-addressed cache instead:
 | macOS | `~/Library/Caches/mgit/bases` |
 | override | `MGIT_BASE_CACHE=/absolute/path` |
 
+Before a libkrun review launch, the daemon gives its own group read access to the composed base. The default cache sits under a directory only you can enter; if you point `MGIT_BASE_CACHE` at a directory other users can reach, members of the daemon's group can read the cached base.
+
 Your repository keeps the pinned **digest** and no base bytes. The cache is
 keyed by that digest, so:
 
@@ -809,7 +811,10 @@ delivered files as one base commit (`base: the files this sandbox was given`),
 with a fixed identity and none of the host's history. It is made in process
 from the staged tree, so no host git binary, configuration, hook or
 environment variable takes part; if it cannot be made, the launch fails and
-says so. The guest's `.mgit` store is excluded from the base, and the
+says so. A file your ignore rules match is delivered but is not in the base
+commit, unless the task's base commit tracks it (for example, a file you added
+to Git by force): then it is in the base, so `git status` and `git diff` show
+edits to it. The guest's `.mgit` store is excluded from the base, and the
 repository is the guest's: host sync leaves it alone. `--no-guest-repo` turns
 it off, and the launch then prints how to make one in the guest if the
 worktree has git metadata. The guest image needs git to use the repository;
