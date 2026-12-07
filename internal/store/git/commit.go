@@ -3,9 +3,7 @@ package git
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 
@@ -156,7 +154,7 @@ func (cs *CommitStore) buildTreeFromStaging() (plumbing.Hash, error) {
 		}
 		content, mode, err := cs.repo.workingFileContent(rel)
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
+			if pathGone(err) {
 				delete(files, rel)
 				continue
 			}

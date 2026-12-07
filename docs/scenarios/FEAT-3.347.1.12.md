@@ -14,3 +14,12 @@ only a read-only-filesystem result from an exclusive create probe.
 
 This does not enable a new backend. An end-to-end run with the real delivery
 is a separate requirement; simulated read-only errors are not that proof.
+
+## A changed copy is refused on its digest
+
+A read-only copy whose evidence changed after the host sealed it is refused
+on the evidence digest, before its shape, owner or read-only state are
+checked, and the guest changes nothing. The test
+`TestReviewSeal_ReadonlyCopyRefusesChangedEvidenceOnTheDigest` holds this for
+the read-only delivery; the earlier digest test ran only the launch-image
+delivery.

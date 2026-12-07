@@ -13,7 +13,23 @@
    guest is removed, whether the run succeeded, failed or was refused.
 6. A mapping with no egress policy, or `none`, still gets a guest with no network,
    and no grant function. So does every review where the daemon has no host egress
-   stack, which is every build other than Linux. There, a binding that needs egress
-   refuses rather than running without it.
+   stack, which is every build but the Linux firecracker one (the Linux libkrun
+   build has none). There, a binding that needs egress refuses rather than running
+   without it.
 7. If the stack does not start, the guest is removed and the review is refused
    before the reviewer starts.
+
+## How the daemon's wiring is checked
+
+The tests in `cmd/mgit-sandboxd` cover the three steps between the daemon and a
+review guest:
+
+- on the Linux firecracker build, the egress wiring offers its host stack to
+  review guests;
+- a prepared review, run through the review service after the daemon's wiring step,
+  launches behind that stack, and gets no network when there is no stack;
+- a source check reads that `run` passes the review service, the runner's settings
+  and the wired stack to that step. No test drives a started daemon as far as a
+  review.
+
+The end-to-end review egress test on a real guest wires its own stack.
