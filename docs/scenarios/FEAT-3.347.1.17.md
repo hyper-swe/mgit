@@ -1,5 +1,9 @@
 # Finding the 0.8.2 release notes
 
-A reader looking for changes in 0.8.2 previously found the two pending entries under Unreleased, with no dated section for that version. The changelog now groups those entries under 0.8.2 (2026-12-06) and leaves Unreleased empty for future changes.
+A reader looking for the fixes in 0.8.2 found them under Unreleased, although they ship in that version. The 0.8.2 section now lists both fixes after its `linux_arm64` statement and its release sentence, and Unreleased is empty for future changes.
 
-To check, compare the changelog with the base revision: removing only the new version heading, the platform note that follows it (the same words every release carries, which a packaging test requires of the newest release) and the blank lines around them restores the original file byte for byte. This documentation change does not create a tag or publish a release.
+Check: `TestReleaseNotes_ChangelogSectionsForV080AndV082` (`internal/packaging`) expects the two opening paragraphs word for word, then a Fixed list of exactly two entries, naming FEAT-3.347.1.13 and FEAT-6.114.5, and nothing under Unreleased. The wording of the two entries is not pinned.
+
+With the test alone (commit `6fc6a31`, run `47759597723`) it failed in the three test jobs: "0.8.2 has no Fixed list".
+
+This documentation change does not create a tag or publish a release. The published release notes for the tag are unchanged by it.
