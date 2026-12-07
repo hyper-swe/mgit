@@ -19,8 +19,8 @@ print=0
 if [ "${1:-}" = "--print-plan" ]; then print=1; shift; fi
 ARCH="${1:?usage: build-guest-base.sh [--print-plan] <amd64|arm64> [work-dir]}"
 case "$ARCH" in
-	amd64) pin="$BUILDER_AMD64" ;;
-	arm64) pin="$BUILDER_ARM64" ;;
+	amd64) pin="$GUEST_BASE_AMD64" ;;
+	arm64) pin="$GUEST_BASE_ARM64" ;;
 	*) echo "build-guest-base: unknown arch '$ARCH'" >&2; exit 2 ;;
 esac
 digest="${pin#*@}"
