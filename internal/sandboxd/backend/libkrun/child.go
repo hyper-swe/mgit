@@ -35,8 +35,9 @@ const handshakeFD = 3
 // the boot itself failed pre-guest — after it, the child's exit code is
 // meaningless as a workload exit.
 type childHandshake struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	Delivery model.LeaseDelivery `json:"delivery,omitempty"`
+	OK       bool                `json:"ok"`
+	Error    string              `json:"error,omitempty"`
 }
 
 // ChildMain is the child-process entry point behind ChildCommand. It reads
@@ -120,7 +121,7 @@ func childRun(api krunAPI, spec vmSpec, handshake io.Writer, logger *slog.Logger
 	// "Configured, entering": the parent treats the VM as started once this
 	// line arrives. Anything after it is a boot failure, reported as a SECOND
 	// handshake line so the parent never mistakes it for a workload exit.
-	writeHandshake(handshake, logger, childHandshake{OK: true})
+	writeHandshake(handshake, logger, childHandshake{OK: true, Delivery: gc.reviewDelivery(spec)})
 	logger.Info("libkrun vm entering", "event", "krun_vm_enter",
 		"sandbox_id", spec.SandboxID, "network_mode", spec.NetworkMode)
 

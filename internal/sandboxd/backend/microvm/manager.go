@@ -457,6 +457,10 @@ func (m *Manager) Launch(ctx context.Context, opts model.SandboxLaunchOptions) (
 		return nil, err
 	}
 
+	// Report the serving VM's own evidence, only on the launch result.
+	if reporter, ok := vm.(interface{ LaunchedLeaseDelivery() model.LeaseDelivery }); opts.ReviewLease && ok {
+		info.LeaseDelivery = reporter.LaunchedLeaseDelivery()
+	}
 	m.cfg.Logger.Info("sandbox launched", "event", "launched", "backend", m.cfg.Backend,
 		"sandbox_id", id, "task_id", opts.TaskID, "network_mode", opts.Network.Mode)
 	return &info, nil
