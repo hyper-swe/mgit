@@ -9,9 +9,17 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/hyper-swe/mgit/internal/model"
 )
+
+// pathGone reports that nothing is at a path on disk. It does not exist, or one
+// of the directories above it is now a file, which the system reports as "not a
+// directory". Refs: MGIT-280
+func pathGone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
 
 // isDirectoryTarget reports whether an `add` argument names a directory: one
 // on disk (a symlink is a file to git, never a directory), or one that is
@@ -23,7 +31,7 @@ func (ws *WorktreeStore) isDirectoryTarget(rel string) (bool, error) {
 	if err == nil {
 		return info.IsDir(), nil
 	}
-	if !errors.Is(err, fs.ErrNotExist) {
+	if !pathGone(err) {
 		return false, err
 	}
 	head, err := ws.repo.headFiles()
@@ -107,7 +115,7 @@ func (r *Repository) checkStagedEntry(rel string, head map[string]blobEntry) err
 	}
 	isDir := onDiskDir
 	if !onDiskDir {
-		if _, statErr := os.Lstat(filepath.Join(r.root, filepath.FromSlash(rel))); errors.Is(statErr, fs.ErrNotExist) {
+		if _, statErr := os.Lstat(filepath.Join(r.root, filepath.FromSlash(rel))); pathGone(statErr) {
 			isDir = hasPathUnder(head, rel)
 		}
 	}
@@ -200,7 +208,7 @@ func matchesAnyTarget(path string, targets []string) bool {
 // one is a file to git).
 func (r *Repository) isDirOnDisk(rel string) (bool, error) {
 	info, err := os.Lstat(filepath.Join(r.root, filepath.FromSlash(rel)))
-	if errors.Is(err, fs.ErrNotExist) {
+	if pathGone(err) {
 		return false, nil
 	}
 	if err != nil {

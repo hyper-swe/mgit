@@ -36,6 +36,33 @@ func TestReadonlyLeaseStagesOnlySealedCopies(t *testing.T) {
 	}
 }
 
+// Staging refuses a lease with any file besides the two the host sealed, before
+// it creates the stage, so another file never reaches the guest: one file too
+// many, or two files where either name is wrong.
+// Refs: FEAT-3.347.1.12.4
+func TestReadonlyLeaseRefusesAnExtraFileBeforeStaging(t *testing.T) {
+	for _, names := range [][]string{
+		{"attestation.json", "evidence.json", "notes.txt"},
+		{"attestation.json", "notes.txt"},
+		{"a.json", "evidence.json"},
+	} {
+		src := t.TempDir()
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(src, name), []byte(name), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dst := filepath.Join(t.TempDir(), "stage")
+		err := BuildReadonlyLease(src, dst)
+		if err == nil || err.Error() != "unexpected lease contents" {
+			t.Fatalf("lease %v: %v", names, err)
+		}
+		if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+			t.Fatalf("lease %v: the stage was created before the refusal: %v", names, err)
+		}
+	}
+}
+
 func TestReadonlyLeaseRefusesNonRegularEntryBeforeCopy(t *testing.T) {
 	src := t.TempDir()
 	if err := os.Mkdir(filepath.Join(src, "attestation.json"), 0700); err != nil {

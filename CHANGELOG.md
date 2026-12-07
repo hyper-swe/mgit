@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Each layer is now downloaded to a temporary file beside the base being
   composed and checked before it is extracted, so a pull needs room for one
   compressed layer there. Refs: MGIT-145
+- After a tracked directory was replaced by a file of the same name, `mgit add
+  .` followed by `mgit commit` failed with `not a directory`. The files that
+  were under the directory are now recorded as deleted. Adding one of those
+  paths by name works too. Refs: MGIT-280
 
 ## [0.8.2] - 2026-12-06
 
