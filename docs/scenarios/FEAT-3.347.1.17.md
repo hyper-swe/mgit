@@ -6,4 +6,6 @@ Check: `TestReleaseNotes_ChangelogSectionsForV080AndV082` (`internal/packaging`)
 
 With the test alone (commit `6fc6a31`, run `47759597723`) it failed in the three test jobs: "0.8.2 has no Fixed list".
 
+With the change (commit `1775a3f`, run `47760697611`) the three test jobs passed.
+
 This documentation change does not create a tag or publish a release. The published release notes for the tag are unchanged by it.
