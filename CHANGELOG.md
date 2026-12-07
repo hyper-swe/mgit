@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   composed and checked before it is extracted, so a pull needs room for one
   compressed layer there. Refs: MGIT-145
 
+## [0.8.2] - 2026-12-06
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
+This release contains security fixes. We recommend that all users upgrade.
+
+### Fixed
+
 - On the libkrun backend, the review daemon now configures a reviewer user of
   its own (id 64999) in the daemon's group, and the credential file's group
   follows. The composed base is a host directory with no permission for other
@@ -31,13 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an ignore rule matches them, such as a file added to Git by force, so `git
   status` and `git diff` in the guest show edits to them. Other ignored files
   are still delivered and left out of the base. Refs: FEAT-6.114.5
-
-## [0.8.2] - 2026-12-06
-
-`linux_arm64` is build-verified and not boot-verified: its build, tests and
-vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
-
-This release contains security fixes. We recommend that all users upgrade.
 
 ## [0.8.0] - 2026-11-24
 
