@@ -287,6 +287,7 @@ jobs:
           export PKG_CONFIG_PATH="$(brew --prefix libkrun)/lib/pkgconfig"
           export DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix libkrunfw)/lib:$(brew --prefix libkrun)/lib"
           make test-libkrun   # includes check-libkrun-net (MGIT-61.14)
+          go test ./... -count=1
 
       # LINT WHAT UBUNTU CANNOT SEE. golangci-lint sees only files whose build
       # tags match its host, and the test job lints on ubuntu without the
