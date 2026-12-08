@@ -82,9 +82,35 @@ type krunAPI interface {
 // boots into a hang, so the two are acquired and released together.
 // Refs: FR-17.7, SEC-04, SEC-10, ADR-010
 type guestCtx struct {
-	api  krunAPI
-	id   uint32
-	peer hostNetPeer // host end of the NIC; owned for the context's lifetime
+	api    krunAPI
+	id     uint32
+	shares []configuredShare
+	peer   hostNetPeer // host end of the NIC; owned for the context's lifetime
+}
+
+// configuredShare records a successful host API call, not a requested mount.
+type configuredShare struct {
+	tag, path string
+	readOnly  bool
+}
+
+func (g *guestCtx) addShare(tag, path string, readOnly bool) error {
+	if err := g.api.AddVirtiofs(g.id, tag, path, readOnly); err != nil {
+		return err
+	}
+	g.shares = append(g.shares, configuredShare{tag, path, readOnly})
+	return nil
+}
+
+func (g *guestCtx) reviewDelivery(s vmSpec) model.LeaseDelivery {
+	if !s.ReviewLease || len(g.shares) != 2 || s.WorktreeHostDir == "" || s.WorktreeTag == "" || s.WorktreeTag == rootFSTag {
+		return ""
+	}
+	if g.shares[0] != (configuredShare{rootFSTag, s.RootDir, true}) ||
+		g.shares[1] != (configuredShare{s.WorktreeTag, s.WorktreeHostDir, true}) {
+		return ""
+	}
+	return model.LeaseDeliveryReadonlyCopy
 }
 
 // newGuestCtx creates and fully configures a libkrun context for one launch,
@@ -143,14 +169,14 @@ func (g *guestCtx) configureGuest(spec vmSpec) error {
 	// A review launch has no writable share: this is the host-side control,
 	// so each share added here must honor it. Refs: FEAT-3.347.1.14.1
 	rootReadOnly := spec.RootReadOnly || spec.ReviewLease
-	if err := g.api.AddVirtiofs(g.id, rootFSTag, spec.RootDir, rootReadOnly); err != nil {
+	if err := g.addShare(rootFSTag, spec.RootDir, rootReadOnly); err != nil {
 		return fmt.Errorf("libkrun share guest root %s: %w", spec.RootDir, err)
 	}
 	workdir := "/"
 	if spec.WorktreeHostDir != "" {
 		// The SOURCE is the staged tree (SEC-03); the guest mounts it at the
 		// identical path and works there.
-		if err := g.api.AddVirtiofs(g.id, spec.WorktreeTag, spec.WorktreeHostDir, spec.ReviewLease); err != nil {
+		if err := g.addShare(spec.WorktreeTag, spec.WorktreeHostDir, spec.ReviewLease); err != nil {
 			return fmt.Errorf("libkrun share worktree %s: %w", spec.WorktreeHostDir, err)
 		}
 		workdir = spec.WorktreePath

@@ -328,6 +328,12 @@ const (
 	LeaseDeliveryReadonlyCopy LeaseDelivery = "readonly-copy"
 )
 
+// LeaseDeliveryDeclarer describes a configured manager's capability, not evidence
+// of how a particular launch delivered its lease.
+type LeaseDeliveryDeclarer interface {
+	DeclaredLeaseDelivery() LeaseDelivery
+}
+
 // SandboxInfo describes one registered sandbox. State is derived from
 // the latest sandbox_events row, never stored mutably. NetworkMode and
 // NetworkAllowlist mirror the immutable launch-time policy so audits

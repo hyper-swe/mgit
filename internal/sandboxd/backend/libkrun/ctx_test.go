@@ -500,3 +500,35 @@ func TestNewGuestCtx_UnbindableHostPeer_FailsBeforeTouchingLibkrun(t *testing.T)
 		t.Errorf("libkrun was touched despite the peer failing: %q", api.seq())
 	}
 }
+
+func TestReviewDeliveryRequiresBothConfiguredReadonlyShares(t *testing.T) {
+	spec := baseSpec(model.NetworkModeNone, shortTempDir(t))
+	spec.ReviewLease = true
+	spec.WorktreeHostDir, spec.WorktreePath, spec.WorktreeTag = "/private/stage", "/lease", "work"
+	gc, err := newGuestCtx(&fakeKrun{}, spec, netDeps{auth: &stubAuthorizer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gc.Close() })
+	if got := gc.reviewDelivery(spec); got != model.LeaseDeliveryReadonlyCopy {
+		t.Fatalf("configured review: got %q", got)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*guestCtx)
+	}{
+		{"missing lease", func(g *guestCtx) { g.shares = g.shares[:1] }},
+		{"writable root", func(g *guestCtx) { g.shares[0].readOnly = false }},
+		{"writable lease", func(g *guestCtx) { g.shares[1].readOnly = false }},
+		{"wrong source", func(g *guestCtx) { g.shares[1].path = "/elsewhere" }},
+		{"extra share", func(g *guestCtx) { g.shares = append(g.shares, configuredShare{}) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &guestCtx{shares: append([]configuredShare(nil), gc.shares...)}
+			tc.change(g)
+			if got := g.reviewDelivery(spec); got != "" {
+				t.Fatalf("unexpected delivery %q", got)
+			}
+		})
+	}
+}
