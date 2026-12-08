@@ -36,7 +36,14 @@ func verifyCmd() *cobra.Command {
 				if err := app.Verify.VerifyTaskCommits(ctx, taskID); err != nil {
 					return fmt.Errorf("verify task: %w", err)
 				}
+				note, err := app.Verify.DeliveryNote(ctx, taskID)
+				if err != nil {
+					return err
+				}
 				_, _ = fmt.Fprintf(out, "Task %s: all commits verified\n", taskID)
+				if note != "" {
+					_, _ = fmt.Fprintln(out, note)
+				}
 				return nil
 			}
 

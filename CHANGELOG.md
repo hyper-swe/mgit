@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Task rows now say whether they were delivered to the host: a `delivery` field
+  (`delivered`, `undelivered` or `unknown`) in `show --task-id`, `log
+  --task-id`, `export --format json`, the HTTP task-commits endpoint and the MCP
+  `mgit_log` and `mgit_export` tools, and on `show <hash>`. Text output marks the
+  rows that are not delivered, and `verify --task-id` counts them. Refs:
+  MGIT-323.6
+
+### Changed
+
+- Bundles are written as version 2, which adds the `delivery` label to each row.
+  `import` accepts versions 1 and 2 and gives imported rows no delivery from
+  either. mgit releases up to and including 0.8.2 refuse a version 2 bundle
+  (`unsupported version`).
+
 ### Fixed
 
 - After a tracked directory was replaced by a file of the same name, `mgit add
