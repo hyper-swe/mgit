@@ -1,4 +1,4 @@
-This release contains security fixes. We recommend that all users upgrade.
+This release lets a review run on the Linux libkrun backend and labels task rows with whether they were delivered to the host. Bundles are now version 2, which releases up to and including 0.8.2 refuse to import.
 
 ## mgit — a sandboxed, checkpointed working substrate for LLM coding agents
 

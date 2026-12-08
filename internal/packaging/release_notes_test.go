@@ -10,8 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// releaseSentence is the whole of what v0.8.2 says about itself.
-const releaseSentence = "This release contains security fixes. We recommend that all users upgrade."
+// securitySentence is the whole of what v0.8.2 says about itself.
+const securitySentence = "This release contains security fixes. We recommend that all users upgrade."
+
+// releaseSummary is what the v0.8.3 notes say before the usual header.
+const releaseSummary = "This release lets a review run on the Linux libkrun backend and labels " +
+	"task rows with whether they were delivered to the host. Bundles are now version 2, " +
+	"which releases up to and including 0.8.2 refuse to import."
 
 // renderForTag renders one templated value of the release config the way
 // GoReleaser does for these two fields: Go templates over the tag.
@@ -56,20 +61,21 @@ func changelogDisable(t *testing.T, cfg string) string {
 	return ""
 }
 
-// For v0.8.2 the published notes are the header with no generated commit list,
-// and the header opens with the sentence. Another tag gets neither change.
-func TestReleaseNotes_V082OpensWithTheSentenceAndHasNoCommitList(t *testing.T) {
+// For v0.8.3 the published notes are the header with no generated commit list,
+// and the header opens with the summary. Another tag gets neither change.
+func TestReleaseNotes_V083OpensWithItsSummaryAndHasNoCommitList(t *testing.T) {
 	cfg := readRepoFile(t, ".goreleaser.yaml")
 	header, disable := headerBlock(t, cfg), changelogDisable(t, cfg)
 
-	assert.True(t, strings.HasPrefix(renderForTag(t, header, "v0.8.2"), releaseSentence+"\n\n## mgit"),
-		"the v0.8.2 header must open with the sentence, then the usual header")
-	assert.Equal(t, "true", renderForTag(t, disable, "v0.8.2"), "v0.8.2 must have no generated commit list")
+	assert.True(t, strings.HasPrefix(renderForTag(t, header, "v0.8.3"), releaseSummary+"\n\n## mgit"),
+		"the v0.8.3 header must open with the summary, then the usual header")
+	assert.NotContains(t, renderForTag(t, header, "v0.8.3"), securitySentence)
+	assert.Equal(t, "true", renderForTag(t, disable, "v0.8.3"), "v0.8.3 must have no generated commit list")
 
-	later := renderForTag(t, header, "v0.8.3")
+	later := renderForTag(t, header, "v0.8.4")
 	assert.True(t, strings.HasPrefix(later, "## mgit"), "a later header starts as before")
-	assert.NotContains(t, later, releaseSentence)
-	assert.NotEqual(t, "true", renderForTag(t, disable, "v0.8.3"), "a later release keeps its commit list")
+	assert.NotContains(t, later, releaseSummary)
+	assert.NotEqual(t, "true", renderForTag(t, disable, "v0.8.4"), "a later release keeps its commit list")
 }
 
 // changelogSection is the text under a `## [name]` heading, trimmed.
@@ -83,16 +89,35 @@ func changelogSection(t *testing.T, text, name string) string {
 	return strings.TrimSpace(body)
 }
 
-// The whole body for v0.8.2 can be read before the tag: it is the file below,
+// The whole body for v0.8.3 can be read before the tag: it is the file below,
 // and the config must render to it. With no commit list and no footer, the
-// header is the body. Once v0.8.2 is published, a later header edit may delete
+// header is the body. Once v0.8.3 is published, a later header edit may delete
 // this test and the file.
-func TestReleaseNotes_V082BodyIsTheFileThatCanBeReadBeforeTheTag(t *testing.T) {
+func TestReleaseNotes_V083BodyIsTheFileThatCanBeReadBeforeTheTag(t *testing.T) {
 	cfg := readRepoFile(t, ".goreleaser.yaml")
-	want := readRepoFile(t, "internal/packaging/testdata/release-body-v0.8.2.md")
-	got := renderForTag(t, headerBlock(t, cfg), "v0.8.2")
+	want := readRepoFile(t, "internal/packaging/testdata/release-body-v0.8.3.md")
+	got := renderForTag(t, headerBlock(t, cfg), "v0.8.3")
 	assert.Equal(t, strings.TrimRight(want, "\n"), strings.TrimRight(got, "\n"))
 	assert.NotContains(t, cfg, "\n  footer:", "a footer would add to the body")
+}
+
+// 0.8.3 is dated, opens with the linux_arm64 statement and lists what shipped
+// since 0.8.2. Later entries wait under Unreleased, above it.
+func TestReleaseNotes_ChangelogSectionForV083(t *testing.T) {
+	text := readRepoFile(t, "CHANGELOG.md")
+	assert.Contains(t, text, "\n## [0.8.3] - 2026-12-08\n")
+	section := changelogSection(t, text, "0.8.3")
+	assert.True(t, strings.HasPrefix(section,
+		"`linux_arm64` is build-verified and not boot-verified: its build, tests and\n"+
+			"vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.\n"))
+	assert.NotContains(t, section, securitySentence)
+	for _, ref := range []string{"FEAT-3.347.1.14.2", "MGIT-323.6", "MGIT-186", "MGIT-145", "MGIT-280"} {
+		assert.Contains(t, section, ref)
+		assert.NotContains(t, changelogSection(t, text, "Unreleased"), ref)
+	}
+	unreleased := strings.Index(text, "\n## [Unreleased]")
+	require.GreaterOrEqual(t, unreleased, 0, "no [Unreleased] heading")
+	assert.Less(t, unreleased, strings.Index(text, "\n## [0.8.3]"), "Unreleased sits above 0.8.3")
 }
 
 func TestReleaseNotes_ChangelogSectionsForV080AndV082(t *testing.T) {
@@ -105,7 +130,7 @@ func TestReleaseNotes_ChangelogSectionsForV080AndV082(t *testing.T) {
 	// inside 0.8.2 changes what is checked here.
 	lead, fixed, found := strings.Cut(changelogSection(t, text, "0.8.2"), "\n\n### Fixed\n\n")
 	require.True(t, found, "0.8.2 has no Fixed list")
-	assert.Equal(t, platform+"\n\n"+releaseSentence, lead)
+	assert.Equal(t, platform+"\n\n"+securitySentence, lead)
 	assert.Equal(t, 2, strings.Count("\n"+fixed, "\n- "), "0.8.2 lists two fixes")
 	assert.Contains(t, fixed, "Refs: FEAT-3.347.1.13")
 	assert.Contains(t, fixed, "Refs: FEAT-6.114.5")
