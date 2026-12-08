@@ -105,7 +105,7 @@ func TestReleaseNotes_V083BodyIsTheFileThatCanBeReadBeforeTheTag(t *testing.T) {
 // since 0.8.2. Later entries wait under Unreleased, above it.
 func TestReleaseNotes_ChangelogSectionForV083(t *testing.T) {
 	text := readRepoFile(t, "CHANGELOG.md")
-	assert.Contains(t, text, "\n## [0.8.3] - 2026-12-08\n")
+	assert.Contains(t, text, "\n## [0.8.3] - 2026-12-09\n")
 	section := changelogSection(t, text, "0.8.3")
 	assert.True(t, strings.HasPrefix(section,
 		"`linux_arm64` is build-verified and not boot-verified: its build, tests and\n"+
