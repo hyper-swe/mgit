@@ -7,12 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Task rows now say whether they were delivered to the host: a `delivery` field
+  (`delivered`, `undelivered` or `unknown`) in `show --task-id`, `log
+  --task-id`, `export --format json`, the HTTP task-commits endpoint and the MCP
+  `mgit_log` and `mgit_export` tools, and on `show <hash>`. Text output marks the
+  rows that are not delivered, and `verify --task-id` counts them. Refs:
+  MGIT-323.6
+
 ### Changed
 
+- Bundles are written as version 2, which adds the `delivery` label to each row.
+  `import` accepts versions 1 and 2 and gives imported rows no delivery from
+  either. mgit releases up to and including 0.8.2 refuse a version 2 bundle
+  (`unsupported version`).
 - When a sandbox sync is refused because the guest's tree does not hold what was
   synced, the message no longer says the guest's tree is not the one being
   written to. It lists the causes that each kind of mismatch it found (absent or
   still present, stale content, mode) leaves open. Refs: MGIT-186
+
+### Fixed
+
+- `mgit sandbox base from` now tries a passing registry failure again: a
+  server error, a rate limit, a dropped connection, or a download that arrives
+  cut short or wrong. It makes up to four attempts, waits 2s, 4s and 8s between
+  them, and prints each retry. A refusal such as `404` still fails at once.
+  Each layer is now downloaded to a temporary file beside the base being
+  composed and checked before it is extracted, so a pull needs room for one
+  compressed layer there. Refs: MGIT-145
+- After a tracked directory was replaced by a file of the same name, `mgit add
+  .` followed by `mgit commit` failed with `not a directory`. The files that
+  were under the directory are now recorded as deleted. Adding one of those
+  paths by name works too. Refs: MGIT-280
 
 ## [0.8.2] - 2026-12-06
 

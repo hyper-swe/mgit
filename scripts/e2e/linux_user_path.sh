@@ -90,10 +90,11 @@ echo "  worktree: $PH ($where)"
 echo "  PASS"
 
 # fetch-guard: `mgit sandbox base from` pulls an OCI image through the
-# product's own registry client (internal/sandboxd/guestbase/pull.go), which
-# already bounds a whole pull at 15 minutes -- clause 2, in Go. Wrapping the
-# CLI here would guard the wrong layer: a retry outside the client cannot
-# clear the half-written blob cache inside it. MGIT-145 carries that work.
+# product's own registry client (internal/sandboxd/guestbase/pull.go),
+# which bounds a whole pull at 15 minutes and tries a passing registry
+# failure again with wider waits, saying so each time. A layer is checked
+# before it is extracted, so a failed attempt leaves nothing behind
+# (retry.go, layer_download.go). A wrapper here would guard the wrong layer.
 # This leg composes exactly as a user does, so it pulls exactly as a user
 # does. Refs: MGIT-143, MGIT-145
 step "4 compose the release's guest base (mgit sandbox base from)"
@@ -293,10 +294,11 @@ step "8c git works in a guest's own repository, as the exec identity (FEAT-6.114
 # ownership"); a failure here shows it.
 GIT_BASE="${MGIT_E2E_GIT_BASE:-buildpack-deps@sha256:8ea58fbc817960cd62d512044956ff00cb94865e549eeec32c12139413262004}"
 # fetch-guard: `mgit sandbox base from` pulls an OCI image through the
-# product's own registry client (internal/sandboxd/guestbase/pull.go), which
-# already bounds a whole pull at 15 minutes -- clause 2, in Go. Wrapping the
-# CLI here would guard the wrong layer: a retry outside the client cannot
-# clear the half-written blob cache inside it. MGIT-145 carries that work.
+# product's own registry client (internal/sandboxd/guestbase/pull.go),
+# which bounds a whole pull at 15 minutes and tries a passing registry
+# failure again with wider waits, saying so each time. A layer is checked
+# before it is extracted, so a failed attempt leaves nothing behind
+# (retry.go, layer_download.go). A wrapper here would guard the wrong layer.
 # This step composes exactly as a user does, so it pulls exactly as a user
 # does. Refs: MGIT-143, MGIT-145
 out="$(cd "$R" && mgit sandbox base from "$GIT_BASE" --json 2>&1)" || fail "guest git" "composing a base with git: $(first "$out")"

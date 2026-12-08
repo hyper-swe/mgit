@@ -473,7 +473,7 @@ func (s *Server) logTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 		if err := validateTaskID(taskID); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		records, err := s.commit.GetTaskCommits(ctx, taskID)
+		records, err := s.commit.GetLabeledTaskCommits(ctx, taskID)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -527,7 +527,15 @@ func (s *Server) verifyTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 		if err := s.verify.VerifyTaskCommits(ctx, taskID); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		return mcp.NewToolResultText(fmt.Sprintf("Task %s: all commits verified", taskID)), nil
+		note, err := s.verify.DeliveryNote(ctx, taskID)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		result := fmt.Sprintf("Task %s: all commits verified", taskID)
+		if note != "" {
+			result += "\n" + note
+		}
+		return mcp.NewToolResultText(result), nil
 	}
 
 	issues, err := s.verify.VerifyIndexIntegrity(ctx)
@@ -580,7 +588,7 @@ func (s *Server) exportTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	if err := validateTaskID(taskID); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	records, err := s.commit.GetTaskCommits(ctx, taskID)
+	records, err := s.commit.GetLabeledTaskCommits(ctx, taskID)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

@@ -27,26 +27,28 @@ var contentReaderClasses = map[string]string{
 	"cmd/mgit-sandboxd/land_projection.go:Check":                        "recovery",
 	"cmd/mgit-sandboxd/land_projection.go:publish":                      "via:RequireKnownContentOrigins",
 	"cmd/mgit/cherry_pick.go:cherryPickCmd":                             "via:RequireContentSource",
-	"cmd/mgit/export.go:buildExportPayload":                             "raw:metadata-only; git export delegates PreviewGitPatch",
+	"cmd/mgit/export.go:buildExportPayload":                             "labeled",
 	"cmd/mgit/export.go:exportHistory":                                  "raw:message and parent id of delivered steps only; DiffTaskSteps gates the step list and files and refuses a step whose parent is not the previous delivered step or the fork base",
-	"cmd/mgit/log_cadence.go:runTaskLog":                                "raw:audit",
+	"cmd/mgit/log_cadence.go:runTaskLog":                                "labeled",
 	"cmd/mgit/log_cadence.go:subjectFor":                                "raw:subject-only",
 	"cmd/mgit/rollback.go:rollbackCmd":                                  "raw:source-task-resolution; RollbackTask checks SourceHash",
-	"cmd/mgit/show.go:showCmd":                                          "raw:forensic-read; InspectCommitDiff and recorded FileDiffs inspect retained objects only",
+	"cmd/mgit/show.go:showCmd":                                          "labeled",
 	"internal/api/http/server.go:getCommitHandler":                      "raw:forensic-read",
-	"internal/api/http/server.go:getTaskCommitsHandler":                 "raw:audit",
-	"internal/mcp/server.go:exportTool":                                 "raw:audit-json",
-	"internal/mcp/server.go:logTool":                                    "raw:audit",
+	"internal/api/http/server.go:getTaskCommitsHandler":                 "labeled",
+	"internal/mcp/server.go:exportTool":                                 "labeled",
+	"internal/mcp/server.go:logTool":                                    "labeled",
 	"internal/mcp/server.go:showTool":                                   "raw:forensic-read",
 	"internal/service/apply_recovery.go:RecoverPendingApply":            "raw:host-operation-journal-recovery",
 	"internal/service/apply_recovery.go:indexIfMissing":                 "raw:duplicate-and-position",
-	"internal/service/bundle.go:Export":                                 "raw:audit-bundle",
+	"internal/service/bundle.go:Export":                                 "labeled",
 	"internal/service/bundle.go:Import":                                 "raw:existence; no admission imported",
 	"internal/service/cadence.go:TaskCadence":                           "raw:metadata",
 	"internal/service/deliverable_history.go:requireDeliverableHistory": "raw:parent-walk over every parent; reads ancestry only, content refused by the ledger",
 	"internal/service/cherrypick.go:CherryPick":                         "apply",
 	"internal/service/commit.go:CreateCommit":                           "raw:position",
 	"internal/service/commit.go:GetCommit":                              "raw:forensic-wrapper",
+	"internal/service/commit.go:GetLabeledTaskCommits":                  "labeled",
+	"internal/service/verify.go:DeliveryNote":                           "labeled",
 	"internal/service/commit.go:GetTaskCommits":                         "raw:audit-wrapper",
 	"internal/service/commit.go:RequireContentSource":                   "apply",
 	"internal/service/diff.go:DiffCommits":                              "content",
@@ -76,7 +78,7 @@ func contentReaderCalls(source []byte) (map[string][]string, error) {
 		return nil, err
 	}
 	result := map[string][]string{}
-	watched := map[string]bool{"DiffCommits": true, "DiffRange": true, "InspectCommitDiff": true, "FormatUnified": true, "GetContentSnapshot": true, "RequireKnownContentOrigins": true, "RequireContentSource": true, "GetTaskCommits": true, "GetContentCommits": true, "RequireContentCommit": true, "GetCommit": true, "GetFileFromCommit": true, "CreateCommitFromDiffsJournaled": true, "MaterializeDiffs": true}
+	watched := map[string]bool{"DiffCommits": true, "DiffRange": true, "InspectCommitDiff": true, "FormatUnified": true, "GetContentSnapshot": true, "GetLabeledTaskCommits": true, "RequireKnownContentOrigins": true, "RequireContentSource": true, "GetTaskCommits": true, "GetContentCommits": true, "RequireContentCommit": true, "GetCommit": true, "GetFileFromCommit": true, "CreateCommitFromDiffsJournaled": true, "MaterializeDiffs": true}
 	for _, decl := range f.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Body == nil {
@@ -134,6 +136,10 @@ func unclassifiedContentReaders(path string, source []byte, classes map[string]s
 			if !found {
 				findings = append(findings, key+" missing delegated source boundary")
 			}
+		}
+		// A reader that prints ledger rows prints them with their delivery label.
+		if class == "labeled" && (counts["GetLabeledTaskCommits"] == 0 || counts["GetTaskCommits"] > 0) {
+			findings = append(findings, key+" prints ledger rows without the delivery label")
 		}
 		if class == "content" || class == "apply" {
 			allocation := key == "internal/service/cherrypick.go:CherryPick" || key == "internal/service/rollback.go:RollbackTask"
@@ -210,6 +216,10 @@ func TestContentReaderInventory_NegativeControls(t *testing.T) {
 	findings, err = unclassifiedContentReaders("x.go", []byte(`package service;func metadata(s *Service){s.GetTaskCommits(ctx,task);s.GetTaskCommits(ctx,other)}`), map[string]string{"x.go:metadata": "raw:audit"})
 	require.NoError(t, err)
 	require.Contains(t, findings, "x.go:metadata adds another GetTaskCommits reader; classify each use")
+
+	findings, err = unclassifiedContentReaders("x.go", []byte(`package service;func list(s *Service){s.GetTaskCommits(ctx,task)}`), map[string]string{"x.go:list": "labeled"})
+	require.NoError(t, err)
+	require.Contains(t, findings, "x.go:list prints ledger rows without the delivery label")
 
 	findings, err = unclassifiedContentReaders("x.go", []byte(`package service;func apply(s *Service){s.GetCommit(ctx,hash)}`), map[string]string{"x.go:apply": "apply"})
 	require.NoError(t, err)
