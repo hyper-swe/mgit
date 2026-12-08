@@ -11,7 +11,7 @@ def evaluate(data, rules, today):
     """Return refusals; the caller must also verify scanner completion."""
     try:
         exceptions = rules["exceptions"]
-        if not isinstance(exceptions, list) or not exceptions:
+        if not isinstance(exceptions, list):
             raise ValueError("missing exceptions")
         allowed = set()
         for rule in exceptions:
@@ -46,7 +46,7 @@ def evaluate(data, rules, today):
         if not sbom.get("roots") or not sbom.get("modules"):
             raise ValueError("scan inventory is empty")
         graph = {m["path"]: m.get("version", "") for m in sbom["modules"]}
-        if "github.com/labstack/echo/v5" in graph:
+        if exceptions and "github.com/labstack/echo/v5" in graph:
             raise ValueError("v5 migration revokes the exception")
         for rule in exceptions:
             if graph.get(rule["module"]) != rule["version"]:
@@ -88,7 +88,10 @@ def main():
             print(failure, file=sys.stderr)
         if failures:
             return 1
-        print("Scan completed; expiring policy accepted. This is not a finding-free scan.")
+        if rules["exceptions"]:
+            print("Scan completed; expiring policy accepted. This is not a finding-free scan.")
+        else:
+            print("Scan completed; no called finding, and no exception is in force.")
         for rule in rules["exceptions"]:
             print(f"Exception: {rule['id']} {rule['module']} {rule['version']}; owner={rule['owner']}; expires={rule['expires']}; {rule['reason']}")
         return 0
