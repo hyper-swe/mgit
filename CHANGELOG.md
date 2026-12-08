@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mgit sandbox base from` now tries a passing registry failure again: a
+  server error, a rate limit, a dropped connection, or a download that arrives
+  cut short or wrong. It makes up to four attempts, waits 2s, 4s and 8s between
+  them, and prints each retry. A refusal such as `404` still fails at once.
+  Each layer is now downloaded to a temporary file beside the base being
+  composed and checked before it is extracted, so a pull needs room for one
+  compressed layer there. Refs: MGIT-145
 - After a tracked directory was replaced by a file of the same name, `mgit add
   .` followed by `mgit commit` failed with `not a directory`. The files that
   were under the directory are now recorded as deleted. Adding one of those
