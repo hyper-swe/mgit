@@ -17,6 +17,10 @@ spec = importlib.util.spec_from_file_location("scan_policy", HERE / "check-vulne
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 MODULE = "github.com/labstack/echo/v4"
+# A sample policy for the exception rules; the repository's own file is empty.
+SAMPLE = {"exceptions": [{"id": advisory, "module": MODULE, "version": "v4.16.3", "owner": "mgit maintainer",
+                          "expires": "2026-12-09", "reason": "sample"}
+                         for advisory in ("GO-2026-6872", "GO-2026-6875")]}
 
 
 def stream(findings):
@@ -29,7 +33,7 @@ def stream(findings):
 
 class PolicyTests(unittest.TestCase):
     def setUp(self):
-        self.rules = json.loads((HERE / "vulnerability-exceptions.json").read_text())
+        self.rules = copy.deepcopy(SAMPLE)
         self.today = datetime.date(2026, 11, 9)
         self.findings = [(i, MODULE, "v4.16.3") for i in ("GO-2026-6872", "GO-2026-6875")]
 
@@ -40,13 +44,25 @@ class PolicyTests(unittest.TestCase):
     def test_only_exact_approved_findings_pass(self):
         self.assertEqual([], self.check())
         self.assertEqual([], self.check(stream([])))
-        self.assertEqual({"GO-2026-6872", "GO-2026-6875"}, {r["id"] for r in self.rules["exceptions"]})
-        for r in self.rules["exceptions"]:
-            self.assertEqual(MODULE, r["module"])
-            self.assertEqual("v4.16.3", r["version"])
-            self.assertEqual("2026-12-09", r["expires"])
-            self.assertEqual("mgit maintainer", r["owner"])
-            self.assertTrue(r["reason"].strip())
+
+    def test_repository_holds_no_exception(self):
+        rules = json.loads((HERE / "vulnerability-exceptions.json").read_text())
+        self.assertEqual({"exceptions": []}, rules)
+
+    def test_empty_list_passes_a_clean_scan_and_refuses_every_called_finding(self):
+        empty = {"exceptions": []}
+        later = datetime.date(2027, 1, 1)
+        self.assertEqual([], self.check(stream([]), empty, later))
+        for advisory in ("GO-2026-6872", "GO-2026-6875"):
+            self.assertEqual(["unexcepted finding: " + " ".join((advisory, MODULE, "v4.16.3"))],
+                             self.check(stream([(advisory, MODULE, "v4.16.3")]), empty, later))
+        # With nothing excepted there is nothing for a v5 migration to revoke.
+        self.assertEqual([], self.check(stream([]).replace(MODULE, "github.com/labstack/echo/v5"), empty, later))
+
+    def test_missing_or_wrongly_typed_list_is_red(self):
+        for rules in ({}, {"exceptions": None}, {"exceptions": {}}, {"exceptions": ""}):
+            with self.subTest(rules=rules):
+                self.assertTrue(self.check(stream([]), rules))
 
     def test_unexcepted_finding_is_red(self):
         self.assertTrue(self.check(stream(self.findings + [("GO-2099-9999", MODULE, "v4.16.3")])))
