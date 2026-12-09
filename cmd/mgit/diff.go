@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/service"
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
 )
 
@@ -20,7 +21,7 @@ import (
 //	mgit diff --task-id ID                # cumulative diff for a task
 //	mgit diff --from HASH                 # diff from HASH to current HEAD
 //	mgit diff --stat                       # show statistics only
-//	mgit diff --unified N                  # number of context lines (informational)
+//	mgit diff --unified N                  # number of context lines (default 3)
 //	mgit diff --json                       # structured JSON output
 func diffCmd() *cobra.Command {
 	var fromHash, toHash, taskID string
@@ -33,6 +34,9 @@ func diffCmd() *cobra.Command {
 		Args:  refusePaths("diff", diffPathRemedy),
 		Short: "Show differences between commits or for a task",
 		RunE: func(_ *cobra.Command, _ []string) error {
+			if unified < 0 {
+				return fmt.Errorf("--unified must be zero or more, got %d", unified)
+			}
 			app, err := openAppFromCwd()
 			if err != nil {
 				return err
@@ -40,7 +44,6 @@ func diffCmd() *cobra.Command {
 			defer app.Close()
 
 			ctx := context.Background()
-			_ = unified // accepted for compatibility; informational only
 
 			// Auto-housekeep before any base-dependent diff so we never diff
 			// against a known-stale base (ADR-008 §3). Cheap no-op on no drift.
@@ -72,7 +75,7 @@ func diffCmd() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("diff task: %w", err)
 				}
-				return renderDiff(app, diffs, stat, formatJSON)
+				return renderDiff(app, diffs, stat, formatJSON, unified)
 			}
 
 			// --from required for commit diff
@@ -93,7 +96,7 @@ func diffCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("diff commits: %w", err)
 			}
-			return renderDiff(app, diffs, stat, formatJSON)
+			return renderDiff(app, diffs, stat, formatJSON, unified)
 		},
 	}
 
@@ -101,16 +104,17 @@ func diffCmd() *cobra.Command {
 	cmd.Flags().StringVar(&toHash, "to", "", "To commit hash (default: HEAD)")
 	bindTaskIDFlag(cmd, &taskID, "Cumulative diff for a task")
 	cmd.Flags().BoolVar(&stat, "stat", false, "Show statistics only")
-	cmd.Flags().IntVar(&unified, "unified", 3, "Number of context lines (informational)")
+	cmd.Flags().IntVarP(&unified, "unified", "U", service.DefaultUnifiedContext, "Number of unchanged lines shown around each change")
 	cmd.Flags().BoolVar(&formatJSON, "json", false, "Output as JSON")
 	cmd.Flags().BoolVar(&staged, "staged", false, "Show status of staged files")
 	return cmd
 }
 
 // renderDiff formats and writes a slice of FileDiffs to stdout in the
-// requested format. JSON takes precedence over --stat.
-// Refs: FR-11
-func renderDiff(app *App, diffs []model.FileDiff, stat, formatJSON bool) error {
+// requested format. JSON takes precedence over --stat; the text form shows
+// unified lines of context around each change.
+// Refs: FR-11, HSWE-17.82.3
+func renderDiff(app *App, diffs []model.FileDiff, stat, formatJSON bool, unified int) error {
 	if formatJSON {
 		return json.NewEncoder(os.Stdout).Encode(diffs)
 	}
@@ -118,6 +122,6 @@ func renderDiff(app *App, diffs []model.FileDiff, stat, formatJSON bool) error {
 		_, err := fmt.Fprint(os.Stdout, app.Diff.FormatStat(diffs))
 		return err
 	}
-	_, err := fmt.Fprint(os.Stdout, app.Diff.FormatUnified(diffs))
+	_, err := fmt.Fprint(os.Stdout, app.Diff.FormatUnified(diffs, service.WithContext(unified)))
 	return err
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"path/filepath"
 	"sort"
 	"time"
@@ -275,6 +276,7 @@ func (s *Server) registerTools() {
 		mcp.WithString("commit1", mcp.Description("From commit")),
 		mcp.WithString("commit2", mcp.Description("To commit")),
 		mcp.WithString("task_id", mcp.Description("Net change for a task (instead of commit1/commit2)")),
+		mcp.WithNumber("context", mcp.Description("Unchanged lines shown around each change (default 3; a large value shows whole files)")),
 	), s.diffTool)
 
 	s.mcpServer.AddTool(mcp.NewTool("mgit_export",
@@ -555,6 +557,10 @@ func (s *Server) diffTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.Ca
 	commit1, _ := req.GetArguments()["commit1"].(string)
 	commit2, _ := req.GetArguments()["commit2"].(string)
 	taskID, _ := req.GetArguments()["task_id"].(string)
+	lines, cerr := diffContextArg(req.GetArguments())
+	if cerr != nil {
+		return mcp.NewToolResultError(cerr.Error()), nil
+	}
 	for name, v := range map[string]string{"commit1": commit1, "commit2": commit2} {
 		if v != "" {
 			if err := validateToken(name, v); err != nil {
@@ -580,7 +586,22 @@ func (s *Server) diffTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.Ca
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	return mcp.NewToolResultText(s.diff.FormatUnified(diffs)), nil
+	return mcp.NewToolResultText(s.diff.FormatUnified(diffs, service.WithContext(lines))), nil
+}
+
+// diffContextArg reads the diff tool's optional context input: a whole
+// number of zero or more, DefaultUnifiedContext when absent. Tool input is
+// untrusted, so anything else is refused. Refs: HSWE-17.82.3, FR-11
+func diffContextArg(args map[string]any) (int, error) {
+	raw, ok := args["context"]
+	if !ok || raw == nil {
+		return service.DefaultUnifiedContext, nil
+	}
+	n, ok := raw.(float64)
+	if !ok || n < 0 || n != math.Trunc(n) || n > math.MaxInt32 {
+		return 0, fmt.Errorf("context must be a whole number of zero or more")
+	}
+	return int(n), nil
 }
 
 func (s *Server) exportTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

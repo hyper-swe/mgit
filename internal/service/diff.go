@@ -128,9 +128,15 @@ func (s *DiffService) Statistics(diffs []model.FileDiff) model.DiffStatistics {
 
 // FormatUnified renders a slice of FileDiffs as a unified diff text suitable
 // for terminal display. Each file is shown with a "diff --mgit a/path b/path"
-// header followed by an operation marker and any hunk content.
-// Refs: FR-11
-func (s *DiffService) FormatUnified(diffs []model.FileDiff) string {
+// header followed by an operation marker and its hunks. Hunks show
+// DefaultUnifiedContext unchanged lines around each change unless WithContext
+// sets another number; the line numbers in each header are the file's own.
+// Refs: FR-11, HSWE-17.82.3
+func (s *DiffService) FormatUnified(diffs []model.FileDiff, opts ...FormatOption) string {
+	o := formatOptions{context: DefaultUnifiedContext}
+	for _, opt := range opts {
+		opt(&o)
+	}
 	var b strings.Builder
 	for _, d := range diffs {
 		fmt.Fprintf(&b, "diff --mgit a/%s b/%s\n", d.Path, d.Path)
@@ -149,13 +155,10 @@ func (s *DiffService) FormatUnified(diffs []model.FileDiff) string {
 			fmt.Fprintf(&b, "+++ b/%s (%s)\n", d.Path, shortHash(d.NewHash))
 		}
 		for _, h := range d.Hunks {
-			fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n",
-				h.LineStart, h.LinesRemoved, h.LineStart, h.LinesAdded)
-			if h.Content != "" {
-				b.WriteString(h.Content)
-				if !strings.HasSuffix(h.Content, "\n") {
-					b.WriteString("\n")
-				}
+			for _, dh := range splitHunk(h, o.context) {
+				b.WriteString(dh.header)
+				b.WriteByte('\n')
+				b.WriteString(dh.body)
 			}
 		}
 	}
