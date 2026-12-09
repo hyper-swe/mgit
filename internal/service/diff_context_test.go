@@ -82,6 +82,20 @@ func TestFormatUnified_OneLineEdit_ThreeLinesOfContext(t *testing.T) {
 			excluded: []string{" line6\n", " line20\n"},
 		},
 		{
+			name:     "gap_of_six_unchanged_lines_merges",
+			lines:    30,
+			changed:  []int{10, 17},
+			want:     []string{"@@ -7,14 +7,14 @@\n" + contextBlock(7, 20, 10, 17)},
+			excluded: []string{" line6\n", " line21\n"},
+		},
+		{
+			name:     "gap_of_seven_unchanged_lines_splits",
+			lines:    30,
+			changed:  []int{10, 18},
+			want:     []string{"@@ -7,7 +7,7 @@\n" + contextBlock(7, 13, 10), "@@ -15,7 +15,7 @@\n" + contextBlock(15, 21, 18)},
+			excluded: []string{" line14\n", " line6\n", " line22\n"},
+		},
+		{
 			name:     "edit_on_first_line_clamps_at_start",
 			lines:    10,
 			changed:  []int{1},

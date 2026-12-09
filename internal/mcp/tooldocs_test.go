@@ -26,7 +26,7 @@ func TestToolDocs_CoversRegisteredSurface(t *testing.T) {
 		"mgit_show":            {"commit_id"},
 		"mgit_branch":          {"active_only", "task_id"},
 		"mgit_verify":          {"task_id"},
-		"mgit_diff":            {"commit1", "commit2", "task_id"},
+		"mgit_diff":            {"commit1", "commit2", "context", "task_id"},
 		"mgit_export":          {"task_id"},
 		"mgit_audit":           {"task_id"},
 		"mgit_config":          {"key", "value"},

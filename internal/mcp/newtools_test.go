@@ -2,8 +2,10 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -207,4 +209,69 @@ func TestMCP_VerifyTool_TaskPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, res.IsError, resultText(t, res))
 	assert.Contains(t, resultText(t, res), "verified")
+}
+
+// mcpNumberedLines returns "line1\n".."lineN\n" with line edit replaced.
+func mcpNumberedLines(n, edit int) string {
+	var b strings.Builder
+	for i := 1; i <= n; i++ {
+		if i == edit {
+			fmt.Fprintf(&b, "EDIT%d\n", i)
+			continue
+		}
+		fmt.Fprintf(&b, "line%d\n", i)
+	}
+	return b.String()
+}
+
+// The MCP diff tool prints context hunks like `mgit diff`, and its context
+// input sets the number of unchanged lines, so a client can still ask for
+// more of the file. Refs: HSWE-17.82.3, FR-11
+func TestMCP_DiffTool_ContextInput(t *testing.T) {
+	srv, repo := setupTestMCPWithRepo(t)
+	ctx := context.Background()
+	commitFile := func(body, msg string) string {
+		require.NoError(t, os.WriteFile(filepath.Join(repo.Root(), "n.txt"), []byte(body), 0o600))
+		require.NoError(t, gitstore.NewWorktreeStore(repo).Add(ctx, "n.txt"))
+		res, err := srv.commitTool(ctx, makeToolReq(map[string]any{"task_id": "MGIT-17.82", "message": msg}))
+		require.NoError(t, err)
+		require.False(t, res.IsError, resultText(t, res))
+		head, err := repo.Head()
+		require.NoError(t, err)
+		return head
+	}
+	from := commitFile(mcpNumberedLines(30, 0), "thirty lines")
+	to := commitFile(mcpNumberedLines(30, 15), "edit line fifteen")
+
+	tests := []struct {
+		name   string
+		args   map[string]any
+		header string
+		absent string
+	}{
+		{name: "default_three", args: map[string]any{}, header: "@@ -12,7 +12,7 @@\n", absent: " line11\n"},
+		{name: "context_one", args: map[string]any{"context": float64(1)}, header: "@@ -14,3 +14,3 @@\n", absent: " line13\n"},
+		{name: "context_whole_file", args: map[string]any{"context": float64(100)}, header: "@@ -1,30 +1,30 @@\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := map[string]any{"commit1": from, "commit2": to}
+			for k, v := range tt.args {
+				args[k] = v
+			}
+			res, err := srv.diffTool(ctx, makeToolReq(args))
+			require.NoError(t, err)
+			out := resultText(t, res)
+			require.False(t, res.IsError, out)
+			assert.Contains(t, out, tt.header)
+			if tt.absent != "" {
+				assert.NotContains(t, out, tt.absent)
+			}
+		})
+	}
+	for _, bad := range []any{float64(-1), float64(1.5), "3"} {
+		res, err := srv.diffTool(ctx, makeToolReq(map[string]any{"commit1": from, "commit2": to, "context": bad}))
+		require.NoError(t, err)
+		assert.True(t, res.IsError, "context %v must be refused: %s", bad, resultText(t, res))
+	}
 }
