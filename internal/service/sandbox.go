@@ -439,6 +439,13 @@ func (s *SandboxService) EnsureRunning(ctx context.Context, taskID string) (*mod
 	reg, ok := s.byTask[taskID]
 	if !ok {
 		s.mu.Unlock()
+		if strings.HasPrefix(taskID, model.ReviewTaskPrefix) {
+			// A review guest never registers here, by design: its attestation
+			// states additional_exec=false. Say that, not a bare not-found.
+			// Refs: FEAT-3.347.14
+			return nil, fmt.Errorf("%w: task %q is a review guest; review guests take no exec (additional_exec=false)",
+				model.ErrSandboxNotFound, taskID)
+		}
 		return nil, fmt.Errorf("%w: task %q", model.ErrSandboxNotFound, taskID)
 	}
 	if reg.dead != nil {
