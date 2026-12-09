@@ -203,6 +203,27 @@ func TestProvision_ARefusedSealSaysWhyInTheRefusal(t *testing.T) {
 	}
 }
 
+// FEAT-3.347.1.15: an exec that fails before the seal runs (transport or
+// launch) says why in the refusal; the cause was dropped before.
+func TestProvision_ASealExecErrorSaysWhyInTheRefusal(t *testing.T) {
+	m := &fakeMgr{backend: model.BackendKVM, execErr: errors.New("exec refused: could not sync the host worktree: permission denied")}
+	_, err := Provision(context.Background(), m, spec(t))
+	var e *reviewprep.Error
+	if !errors.As(err, &e) || !strings.Contains(e.Detail, "could not be sealed in the guest") || !strings.Contains(e.Detail, "permission denied") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+// The exec error is clipped like the seal's stderr is.
+func TestProvision_ASealExecErrorIsClipped(t *testing.T) {
+	m := &fakeMgr{backend: model.BackendKVM, execErr: errors.New(strings.Repeat("x", 1000))}
+	_, err := Provision(context.Background(), m, spec(t))
+	var e *reviewprep.Error
+	if !errors.As(err, &e) || len(e.Detail) > 400 || !strings.Contains(e.Detail, "xxx") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
 func TestProvision_ARefusedSealRemovesTheGuest(t *testing.T) {
 	for name, m := range map[string]*fakeMgr{
 		"nonzero exit": {backend: model.BackendKVM, res: &model.ExecResult{ExitCode: 1, Stderr: []byte("no")}},
