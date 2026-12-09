@@ -209,9 +209,9 @@ checksum:
     - glob: ./dist-sources/*
 
 changelog:
-  # v0.8.2's notes are the release header alone, which opens with that
-  # release's sentence; other tags keep the generated list. Refs: MGIT-348
-  disable: '{{ eq .Tag "v0.8.2" }}'
+  # v0.8.3's notes are the release header alone, which opens with that
+  # release's summary; other tags keep the generated list. Refs: MGIT-348
+  disable: '{{ eq .Tag "v0.8.3" }}'
   sort: asc
   filters:
     exclude:
@@ -239,8 +239,8 @@ release:
   prerelease: auto
   name_template: "mgit {{.Tag}}"
   header: |
-    {{ if eq .Tag "v0.8.2" -}}
-    This release contains security fixes. We recommend that all users upgrade.
+    {{ if eq .Tag "v0.8.3" -}}
+    This release lets a review run on the Linux libkrun backend and labels task rows with whether they were delivered to the host. Bundles are now version 2, which releases up to and including 0.8.2 refuse to import.
 
     {{ end -}}
     ## mgit — a sandboxed, checkpointed working substrate for LLM coding agents

@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-09
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
 ### Added
 
+- A review now runs on the Linux libkrun backend. The daemon gives the guest a
+  read-only copy of the review bundle, and the launch is accepted only when both
+  read-only shares were set up for that guest. Before, this backend refused the
+  review. A daemon running as root, with the root group or under the reviewer's
+  own id still refuses it, and so does the macOS libkrun daemon. Refs:
+  FEAT-3.347.1.14.2
 - Task rows now say whether they were delivered to the host: a `delivery` field
   (`delivered`, `undelivered` or `unknown`) in `show --task-id`, `log
   --task-id`, `export --format json`, the HTTP task-commits endpoint and the MCP
