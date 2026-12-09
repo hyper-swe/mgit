@@ -226,7 +226,7 @@ func renderWorkingDiscipline(c Containment, writtenBy string) string {
 		"`mgit diff --task-id <ID>` (what changed) keep you grounded between steps.\n" +
 		"- **Course-correct, don't restart.** When a prior decision proves wrong, return to " +
 		"that point instead of rewriting from scratch: `mgit rollback --commit <hash>` " +
-		"(append-only revert), or fork a new line from a good commit in a new task worktree, " +
+		"(returns the task to that step: its later steps are undone by a new append-only revert commit), or fork a new line from a good commit in a new task worktree, " +
 		"from the project root: `mgit work <new-path> --task-id <new-task-id> --base <good-commit>` " +
 		"(this worktree is bound to its branch, so switching branches here is refused). Then, " +
 		"in the new worktree, `mgit cherry-pick <hash>` salvages the still-good work from the " +

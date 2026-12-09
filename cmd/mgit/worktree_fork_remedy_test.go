@@ -123,7 +123,7 @@ func TestWorktree_CherryPickWithAnotherTaskID_Refused(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(wt, "a.txt"), []byte("a\n"), 0o600))
 	require.NoError(t, runCLI(t, "commit", "-a", "-m", "a step"))
 	h := lastCommitShort(t)
-	require.NoError(t, runCLI(t, "rollback", "--commit", h))
+	require.NoError(t, runCLI(t, "rollback", "--task-id", "MGIT-82"))
 
 	err := runCLI(t, "cherry-pick", h, "--task-id", "MGIT-999")
 

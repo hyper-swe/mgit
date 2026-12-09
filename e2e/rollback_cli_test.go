@@ -33,6 +33,11 @@ func TestE2E_RollbackByCommitHash_CompletesPromptly(t *testing.T) {
 	m := commitIDRe.FindStringSubmatch(out)
 	require.Len(t, m, 2, "could not extract commit id from: %s", out)
 	hash := m[1]
+	// a later step for the rollback to undo: a hash returns the task to that
+	// step, so the latest step alone has nothing to roll back (FR-6.2).
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "a.go"), []byte("package a // later\n"), 0o600))
+	mustMgit(t, bin, repoDir, "add", "a.go")
+	mustMgit(t, bin, repoDir, "commit", "--task-id", "MGIT-1", "-m", "later step")
 
 	// rollback by positional hash — must complete and create a revert.
 	rb := mustMgit(t, bin, repoDir, "rollback", hash[:12])
@@ -45,6 +50,9 @@ func TestE2E_RollbackByCommitHash_CompletesPromptly(t *testing.T) {
 	out2 := mustMgit(t, bin, repoDir, "commit", "--task-id", "MGIT-2", "-m", "two", "--json")
 	m2 := commitIDRe.FindStringSubmatch(out2)
 	require.Len(t, m2, 2)
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "b.go"), []byte("package b // later\n"), 0o600))
+	mustMgit(t, bin, repoDir, "add", "b.go")
+	mustMgit(t, bin, repoDir, "commit", "--task-id", "MGIT-2", "-m", "two later")
 	rb2 := mustMgit(t, bin, repoDir, "rollback", "--to-commit", m2[1][:12])
 	assert.Contains(t, rb2, "Revert")
 }

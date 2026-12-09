@@ -16,9 +16,9 @@
 #      in the append-only history
 #
 # Semantics under test (content-restoring since MGIT-54/55):
-#   - `mgit rollback` is TASK-scoped and RESTORES CONTENT: the revert commit's
-#     tree and the working directory return to the pre-task state (append-only;
-#     a positional commit hash resolves its owning task).
+#   - `mgit rollback --task-id` is TASK-scoped and RESTORES CONTENT: the revert
+#     commit's tree and the working directory return to the pre-task state
+#     (append-only). A commit hash instead returns the task to that step.
 #   - `mgit restore --all --commit <hash>` recovers the WHOLE working tree to a
 #     checkpoint (MGIT-55) — the mechanical "go back to the good point".
 #   - `mgit cherry-pick` MATERIALIZES the picked commit's content on the new
@@ -86,9 +86,9 @@ pass "task index has all 3 commits"
 
 echo "== backtrack: rollback creates an append-only REVERT commit =="
 before="$(mgit log --oneline | wc -l | tr -d ' ')"
-# rollback is task-scoped: the positional hash resolves the owning task and
-# the revert undoes ALL of the task's commits (append-only, nothing deleted).
-out="$(mgit rollback "$c2" --reason 'config decision was wrong')"
+# rollback --task-id undoes ALL of the task's commits (append-only, nothing
+# deleted); the good parts come back by restore/cherry-pick below.
+out="$(mgit rollback --task-id "$task" --reason 'config decision was wrong')"
 assert_contains "$out" "Revert: config decision was wrong" "rollback reports a revert commit"
 after="$(mgit log --oneline | wc -l | tr -d ' ')"
 [ "$after" -eq $((before + 1)) ] || _e2e_fail "history must grow by exactly 1 (before=$before after=$after)"

@@ -111,12 +111,12 @@ mgit show <hash>                 # one commit in detail
 When a prior decision proves wrong (e.g. a bad library choice), return to the
 decision point instead of rewriting hundreds of lines from scratch.
 
-**Backtrack** — append-only revert of a task or a specific commit (the reverted
-attempt stays in history for review):
+**Backtrack** — append-only revert of a whole task, or of the task's steps after a
+given commit (the reverted attempt stays in history for review):
 
 ```bash
 mgit rollback --task-id MGIT-12.3 --reason "wrong validation lib"
-mgit rollback --commit <hash> --reason "revert just this step"   # resolves task automatically
+mgit rollback --commit <hash> --reason "back to this step"   # undoes the later steps; resolves task automatically
 ```
 
 **Fork** — start a new line from a good commit and continue the new approach,
