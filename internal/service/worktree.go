@@ -45,7 +45,7 @@ func NewWorktreeService(idx *index.Store, branch *BranchService, wt *gitstore.Wo
 }
 
 // WithSync attaches the auto-housekeeping dependencies (ADR-008, MGIT-35): a
-// new task forks from git's committed tree (CommittedForkBase), or, opted in,
+// new task forks from git's committed tree (fork_base.go), or, opted in,
 // from the checkout's captured working state (MGIT-283), and repo/commits
 // resolve+pin the per-task fork-base. Returns the
 // receiver for fluent wiring. When unset, Add behaves as before (no auto-sync,
@@ -71,9 +71,11 @@ func (s *WorktreeService) WithLocker(g *lock.Guarder) *WorktreeService {
 // Add creates a new worktree bound to a task, auto-creating the task branch if
 // it doesn't exist.
 //
-// LOCK BOUNDARY (MGIT-120). Add runs in two phases, and only the first needs
+// LOCK BOUNDARY (MGIT-120). Add runs in three phases, and only the claim needs
 // the repo-wide exclusive lock:
 //
+//  0. PREPARE (unlocked): for a new task, read git's committed tree and write
+//     its objects, which nothing refers to yet (prepare).
 //  1. CLAIM (locked): resync the base, resolve/create the task branch, and
 //     register the worktree. Every step here mutates state SHARED by all
 //     worktrees — the base branch, the refs, the registry — so it must be
@@ -100,7 +102,11 @@ func (s *WorktreeService) Add(ctx context.Context, opts model.WorktreeAddOptions
 		branchName = "task/" + opts.TaskID
 	}
 
-	wt, err := s.claim(ctx, opts, branchName)
+	prepared, err := s.prepare(ctx, opts, branchName)
+	if err != nil {
+		return nil, fmt.Errorf("worktree add: %w", err)
+	}
+	wt, err := s.claim(ctx, opts, branchName, prepared)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +117,27 @@ func (s *WorktreeService) Add(ctx context.Context, opts model.WorktreeAddOptions
 	return wt, nil
 }
 
+// prepare does a new task's fork-base file work before the lock is asked for,
+// so concurrent calls do not queue behind each other's reading and writing. It
+// returns nil when the call will not fork from git's committed tree. Its look at
+// the branch is unlocked and only saves work: claim decides again under the
+// lock, and prepares there if this did not. Refs: MGIT-120, MGIT-283
+func (s *WorktreeService) prepare(ctx context.Context, opts model.WorktreeAddOptions,
+	branchName string) (*preparedForkBase, error) {
+	if s.sync == nil || opts.Base != "" || opts.IncludeUncommitted ||
+		branchName != model.TaskBranchName(opts.TaskID) {
+		return nil, nil
+	}
+	if _, err := s.branch.GetBranch(ctx, branchName); err == nil {
+		return nil, nil
+	}
+	prepared, err := s.sync.prepareForkBase(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("fork base: %w", err)
+	}
+	return prepared, nil
+}
+
 // claim is Add's locked phase: it advances the shared base, pins the task's
 // fork-base, and registers the worktree. The registry insert is the moment the
 // worktree's path, task and branch become this process's exclusively — the
@@ -118,14 +145,14 @@ func (s *WorktreeService) Add(ctx context.Context, opts model.WorktreeAddOptions
 // decided, so it is the last thing the lock has to cover.
 // Refs: FR-16, MGIT-120
 func (s *WorktreeService) claim(ctx context.Context, opts model.WorktreeAddOptions,
-	branchName string) (*model.WorktreeInfo, error) {
+	branchName string, prepared *preparedForkBase) (*model.WorktreeInfo, error) {
 	var wt *model.WorktreeInfo
 	err := s.guard(func() error {
 		// Resolve+pin the fork-base so a later base resync cannot shift it. A
 		// NEW task forks from git's committed tree unless the caller opts into
 		// capturing uncommitted state (MGIT-283, ADR-008 §2 as amended).
 		var report forkReport
-		forkBase, err := s.resolveForkBase(ctx, opts, branchName, &report)
+		forkBase, err := s.resolveForkBase(ctx, opts, branchName, prepared, &report)
 		if err != nil {
 			return fmt.Errorf("worktree add: %w", err)
 		}
@@ -190,12 +217,12 @@ func (s *WorktreeService) guard(fn func() error) error {
 // resolveForkBase returns the commit the task branch is/forked at, creating
 // the branch at that pinned base when it does not yet exist. With --base, the
 // branch is pinned to the resolved ref. Without it, a NEW branch forks from
-// git's committed tree (CommittedForkBase), or with IncludeUncommitted from
+// git's committed tree (prepared before the lock), or with IncludeUncommitted from
 // the checkout's captured working state; report names the uncommitted paths
 // either way (MGIT-283). An existing branch keeps the fork-base it already has
 // (existingForkBase). Refs: MGIT-35, MGIT-275, MGIT-283, ADR-008 §2,§4
 func (s *WorktreeService) resolveForkBase(ctx context.Context, opts model.WorktreeAddOptions,
-	branchName string, report *forkReport) (string, error) {
+	branchName string, prepared *preparedForkBase, report *forkReport) (string, error) {
 	if existing, err := s.branch.GetBranch(ctx, branchName); err == nil {
 		// Re-provisioning a task whose branch ends at a retained guest commit
 		// would put those bytes on the host disk. Refs: MGIT-323.3
@@ -222,7 +249,13 @@ func (s *WorktreeService) resolveForkBase(ctx context.Context, opts model.Worktr
 	if opts.IncludeUncommitted {
 		return s.forkWithUncommitted(ctx, opts.TaskID, report)
 	}
-	base, uncommitted, skipped, ok, err := s.sync.CommittedForkBase(ctx)
+	if prepared == nil { // the branch went away after the unlocked look
+		var err error
+		if prepared, err = s.sync.prepareForkBase(ctx); err != nil {
+			return "", fmt.Errorf("fork base: %w", err)
+		}
+	}
+	base, uncommitted, skipped, ok, err := s.sync.finishForkBase(prepared)
 	if err != nil {
 		return "", fmt.Errorf("fork base: %w", err)
 	}
