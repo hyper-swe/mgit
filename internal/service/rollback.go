@@ -165,7 +165,7 @@ func (s *RollbackService) planRollback(ctx context.Context, req RollbackRequest,
 		return nil, fmt.Errorf("rollback task %s: %w", req.TaskID, model.ErrTaskNotFound)
 	}
 	if target != "" {
-		if records, err = recordsAfter(req.TaskID, records, target); err != nil {
+		if records, err = s.stepsAfter(req.TaskID, records, target); err != nil {
 			return nil, err
 		}
 	}
@@ -221,10 +221,36 @@ func (s *RollbackService) rollbackTarget(ctx context.Context, req RollbackReques
 	if source.TaskID.String() != req.TaskID {
 		return "", fmt.Errorf("rollback source task mismatch")
 	}
+	inHistory, err := s.repo.IsAncestorOfHead(source.CommitID)
+	if err != nil {
+		return "", fmt.Errorf("rollback source: %w", err)
+	}
+	if !inHistory {
+		return "", fmt.Errorf("rollback task %s: %s is not in the current branch's history "+
+			"(check out a branch that holds it first)", req.TaskID, shortHash(source.CommitID))
+	}
 	return source.CommitID, nil
 }
 
-// recordsAfter keeps the task's records that follow target in ledger order.
+// stepsAfter keeps the task's records that are in the current branch's
+// history and follow target there. Records outside that history (such as the
+// squash artifact on task/<id>) are not steps here, so they neither follow
+// the latest step nor get undone. Refs: FR-6.2, HSWE-17.82.2
+func (s *RollbackService) stepsAfter(taskID string, records []index.CommitRecord, target string) ([]index.CommitRecord, error) {
+	inHistory := make([]index.CommitRecord, 0, len(records))
+	for _, r := range records {
+		ok, err := s.repo.IsAncestorOfHead(r.CommitHash)
+		if err != nil {
+			return nil, fmt.Errorf("rollback task %s: %w", taskID, err)
+		}
+		if ok {
+			inHistory = append(inHistory, r)
+		}
+	}
+	return recordsAfter(taskID, inHistory, target)
+}
+
+// recordsAfter keeps the records that follow target in ledger order.
 // Target being the latest record leaves nothing to undo, which is refused.
 // Refs: FR-6.2, HSWE-17.82.2
 func recordsAfter(taskID string, records []index.CommitRecord, target string) ([]index.CommitRecord, error) {
@@ -233,8 +259,8 @@ func recordsAfter(taskID string, records []index.CommitRecord, target string) ([
 			continue
 		}
 		if i == len(records)-1 {
-			return nil, fmt.Errorf("rollback task %s: nothing to roll back after %s: it is the task's latest step",
-				taskID, shortHash(target))
+			return nil, fmt.Errorf("rollback task %s: nothing to roll back after %s: it is the task's latest step "+
+				"(to undo every step, roll back with the task ID and no hash)", taskID, shortHash(target))
 		}
 		return records[i+1:], nil
 	}
