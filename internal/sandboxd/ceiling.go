@@ -90,6 +90,15 @@ func (c *CeilingManager) CheckWorktreeLayout(worktreePath string) error {
 	return nil
 }
 
+// CheckBootImage forwards the backend's model.BootImageChecker check, for the
+// same reason. Refs: MGIT-251, FEAT-3.347.12
+func (c *CeilingManager) CheckBootImage(imageRef string) error {
+	if e, ok := c.inner.(model.BootImageChecker); ok {
+		return e.CheckBootImage(imageRef)
+	}
+	return nil
+}
+
 // Launch admits the request against the ceiling, then delegates.
 // Refs: FR-17.26
 func (c *CeilingManager) Launch(ctx context.Context, opts model.SandboxLaunchOptions) (*model.SandboxInfo, error) {
