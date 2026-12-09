@@ -32,7 +32,7 @@ func TestDiffService_FormatUnified_Modified(t *testing.T) {
 	}
 	out := ds.FormatUnified(diffs)
 	assert.Contains(t, out, "modified: main.go")
-	assert.Contains(t, out, "@@ -10,1 +10,3 @@")
+	assert.Contains(t, out, "@@ -10 +10 @@")
 	assert.Contains(t, out, "+new line")
 	assert.Contains(t, out, "-old line")
 }

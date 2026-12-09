@@ -8,18 +8,24 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/hyper-swe/mgit/internal/service"
 )
 
-// showCmd implements mgit show. Refs: FR-8.7, MGIT-4.1.6
+// showCmd implements mgit show. Refs: FR-8.7, MGIT-4.1.6, HSWE-17.82.3
 func showCmd() *cobra.Command {
 	var taskID, format string
 	var formatJSON, stat bool
+	var unified int
 
 	cmd := &cobra.Command{
 		Use:   "show [commit-hash]",
 		Short: "Show commit details",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
+			if unified < 0 {
+				return fmt.Errorf("--unified must be zero or more, got %d", unified)
+			}
 			app, err := openAppFromCwd()
 			if err != nil {
 				return err
@@ -89,7 +95,7 @@ func showCmd() *cobra.Command {
 				if stat {
 					_, _ = fmt.Fprint(os.Stdout, app.Diff.FormatStat(diffs))
 				} else {
-					_, _ = fmt.Fprint(os.Stdout, app.Diff.FormatUnified(diffs))
+					_, _ = fmt.Fprint(os.Stdout, app.Diff.FormatUnified(diffs, service.WithContext(unified)))
 				}
 			}
 			return nil
@@ -100,5 +106,6 @@ func showCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&formatJSON, "json", false, "Output as JSON")
 	cmd.Flags().BoolVar(&stat, "stat", false, "Show file statistics only")
 	cmd.Flags().StringVar(&format, "format", "", "Output format: json")
+	cmd.Flags().IntVarP(&unified, "unified", "U", service.DefaultUnifiedContext, "Number of unchanged lines shown around each change")
 	return cmd
 }
