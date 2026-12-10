@@ -61,6 +61,8 @@ var contentReaderClasses = map[string]string{
 	"internal/service/restore.go:RestoreAll":                            "apply",
 	"internal/service/restore.go:RestoreFile":                           "apply",
 	"internal/service/rollback.go:RollbackTask":                         "apply",
+	"internal/service/rollback.go:PreviewRollback":                      "content",
+	"internal/service/rollback.go:rollbackTarget":                       "content",
 	"internal/service/rollback.go:taskInverseDiffs":                     "raw:eligible-records-from-RollbackTask",
 	"internal/service/squash.go:SquashTask":                             "raw:position; content delegated planSquash",
 	"internal/service/squash.go:planSquash":                             "content",

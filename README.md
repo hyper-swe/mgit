@@ -387,7 +387,7 @@ The everyday surface:
 | `mgit run -- <command>` | Run a command in the task's microVM (fail-closed; never on the host) |
 | `mgit commit -m MSG` | Create a task-tagged micro-commit (task ID auto-inherited in a worktree); `-F FILE` (or `-F -` for stdin) reads the message verbatim, with no shell in the way |
 | `mgit log --task-id ID` | View a task's step-by-step history, with the evidence label saying whether it *is* one |
-| `mgit rollback --task-id ID [--commit HASH]` | Revert a task: an append-only revert commit that also restores the working tree |
+| `mgit rollback --task-id ID [--commit HASH]` | Revert a task, or with `--commit` return it to that step (its later steps are undone): an append-only revert commit that also restores the working tree |
 | `mgit audit --task-id ID` | Replay who did what, when, from the append-only audit trail |
 | `mgit squash --task-id ID [--to-git]` | Consolidate a task's micro-commits into one reviewable commit; `-m MSG` or `-F FILE` (`-F -` for stdin) sets its message — the one message that reaches the user's real git, so `-F` records it verbatim with no shell in the way |
 | `mgit sandbox land --task-id ID` | Pull, host-verify, and land the sandbox's changes into your repo |
@@ -416,7 +416,7 @@ All commands support `--json` for structured output. `mgit run` and `mgit sandbo
 | Command | Description |
 |---------|-------------|
 | `mgit squash --task-id ID [--to-git \| --to-main]` | Consolidate micro-commits into one. `-m MSG` inline, or `-F FILE` / `-F -` to read the message verbatim from a file or stdin; a message you supply is recorded exactly as given, with nothing appended. In a message mgit generates, a rollback appears only as `rolled back step N` |
-| `mgit rollback --task-id ID [--commit HASH] [--reason TEXT]` | Revert a task: an append-only revert commit that also restores the working tree (a step's hash resolves its task). The reason is kept in the revert commit and in `mgit audit`; a squash or git export never repeats it |
+| `mgit rollback --task-id ID [--commit HASH] [--reason TEXT]` | Revert a task, or with `--commit` return it to that step (its later steps are undone; the step's hash resolves its task): an append-only revert commit that also restores the working tree. `--dry-run` lists the steps and files it would undo. The reason is kept in the revert commit and in `mgit audit`; a squash or git export never repeats it |
 | `mgit verify [--task-id ID] [--fix]` | Verify commit chain and index integrity |
 | `mgit audit [--task-id ID] [--since --until]` | View the audit trail |
 | `mgit export --task-id ID --format json\|git\|audit-log` | Export task data. A pure read: creates no squash commit, writes no audit record. `--format git` yields the same hunks as `squash --to-git`; a task whose net change is genuinely empty prints an explanatory note on stderr and no patch, rather than an empty one |

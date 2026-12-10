@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -12,14 +13,14 @@ import (
 	"github.com/hyper-swe/mgit/internal/service"
 )
 
-// rollbackCmd implements mgit rollback. Refs: FR-8.10, MGIT-4.2.1
+// rollbackCmd implements mgit rollback. Refs: FR-8.10, FR-6.2, MGIT-4.2.1, HSWE-17.82.2
 func rollbackCmd() *cobra.Command {
 	var taskID, reason, commitHash, toCommit string
 	var dryRun, formatJSON bool
 
 	cmd := &cobra.Command{
 		Use:   "rollback [commit-hash]",
-		Short: "Rollback task commits (creates revert commit)",
+		Short: "Undo a task, or its steps after a commit (creates revert commit)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			// --to-commit is an alias for --commit.
@@ -63,12 +64,21 @@ func rollbackCmd() *cobra.Command {
 					model.ErrTaskMismatch, app.BoundTask, taskID)
 			}
 
-			revert, err := app.Rollback.RollbackTask(ctx, service.RollbackRequest{
+			req := service.RollbackRequest{
 				TaskID:     taskID,
 				SourceHash: commitHash,
 				Reason:     reason,
 				DryRun:     dryRun,
-			})
+			}
+			if dryRun && !formatJSON {
+				preview, err := app.Rollback.PreviewRollback(ctx, req)
+				if err != nil {
+					return fmt.Errorf("rollback: %w", err)
+				}
+				_, _ = fmt.Fprint(os.Stdout, formatRollbackPreview(preview))
+				return nil
+			}
+			revert, err := app.Rollback.RollbackTask(ctx, req)
 			if err != nil {
 				return fmt.Errorf("rollback: %w", err)
 			}
@@ -76,12 +86,7 @@ func rollbackCmd() *cobra.Command {
 			if formatJSON {
 				return json.NewEncoder(os.Stdout).Encode(revert)
 			}
-
-			if dryRun {
-				_, _ = fmt.Fprintf(os.Stdout, "[dry-run] Would create revert: %s\n", revert.Message)
-			} else {
-				_, _ = fmt.Fprintf(os.Stdout, "[%s] %s\n", revert.ShortID(), revert.Message)
-			}
+			_, _ = fmt.Fprintf(os.Stdout, "[%s] %s\n", revert.ShortID(), revert.Message)
 			return nil
 		},
 	}
@@ -102,9 +107,39 @@ func rollbackCmd() *cobra.Command {
 	// call away.
 	// Refs: FR-8.10, MGIT-106, MGIT-329
 	cmd.Flags().StringVar(&reason, "reason", "", "Reason for rollback (short text). It is recorded in the revert commit and the audit trail (`mgit audit`); a squash or git export says only \"rolled back step N\"")
-	cmd.Flags().StringVar(&commitHash, "commit", "", "Rollback by specific commit hash (resolves task ID automatically)")
+	cmd.Flags().StringVar(&commitHash, "commit", "", "Return the task to this step: undo only the task's later steps (resolves task ID automatically)")
 	cmd.Flags().StringVar(&toCommit, "to-commit", "", "Alias for --commit")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview without making changes")
 	cmd.Flags().BoolVar(&formatJSON, "json", false, "Output as JSON")
 	return cmd
+}
+
+// formatRollbackPreview renders a dry run: the revert it would create, the
+// steps it would undo and what it would do to each file.
+// Refs: FR-6, HSWE-17.82.2
+func formatRollbackPreview(p *service.RollbackPreview) string {
+	var b strings.Builder
+	_, _ = fmt.Fprintf(&b, "[dry-run] Would create revert: %s\n", p.Revert.Message)
+	_, _ = fmt.Fprintf(&b, "Steps to undo (%d):\n", len(p.Steps))
+	for _, st := range p.Steps {
+		subject, _, _ := strings.Cut(st.Message, "\n")
+		_, _ = fmt.Fprintf(&b, "  %s %s\n", shortHash(st.Hash), subject)
+	}
+	_, _ = fmt.Fprintf(&b, "Files (%d):\n", len(p.Revert.FileDiffs))
+	for _, d := range p.Revert.FileDiffs {
+		_, _ = fmt.Fprintf(&b, "  %s: %s\n", rollbackFileAction(d.Operation), d.Path)
+	}
+	return b.String()
+}
+
+// rollbackFileAction names what the revert does to a file.
+func rollbackFileAction(op model.DiffOperation) string {
+	switch op {
+	case model.DiffAdded:
+		return "restored"
+	case model.DiffDeleted:
+		return "deleted"
+	default:
+		return "modified"
+	}
 }
