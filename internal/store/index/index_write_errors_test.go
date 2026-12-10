@@ -12,7 +12,9 @@ import (
 )
 
 // Every store write, and the schema-version read, returns the database's error
-// when its table is gone; none reports success instead. Refs: MGIT-9.7
+// when its table is gone; none reports success instead. The error must name
+// the dropped table, so a refusal that needs no database does not pass.
+// Refs: MGIT-9.7
 func TestStoreWrites_ReturnTheErrorWhenTheirTableIsGone(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -39,7 +41,7 @@ func TestStoreWrites_ReturnTheErrorWhenTheirTableIsGone(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := newTestStore(t)
 			dropTable(t, s, c.table)
-			require.Error(t, c.call(context.Background(), s))
+			require.ErrorContains(t, c.call(context.Background(), s), "no such table: "+c.table)
 		})
 	}
 }

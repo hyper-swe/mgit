@@ -22,7 +22,9 @@ func dropTable(t *testing.T, s *Store, table string) {
 }
 
 // Every store method returns the database's error when its table cannot be
-// read or written; none reports an empty answer or a success instead.
+// read or written; none reports an empty answer or a success instead. The
+// error must name the dropped table: a not-found or a refusal of a missing row
+// would pass on an empty store with every table present.
 // Refs: MGIT-9.7
 func TestStoreMethods_ReturnTheErrorWhenTheirTableIsGone(t *testing.T) {
 	cases := []struct {
@@ -63,7 +65,7 @@ func TestStoreMethods_ReturnTheErrorWhenTheirTableIsGone(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := newTestStore(t)
 			dropTable(t, s, c.table)
-			require.Error(t, c.call(context.Background(), s))
+			require.ErrorContains(t, c.call(context.Background(), s), "no such table: "+c.table)
 		})
 	}
 }

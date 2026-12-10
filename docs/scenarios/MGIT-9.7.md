@@ -8,7 +8,7 @@ Deleting a branch, listing land admissions, reading sandbox registrations and re
 
 ## A table is gone
 
-If a table the store needs is missing, every method that reads or writes it returns the error. No method reports an empty result in its place. A worktree that is bound to a task reads back with every field it was written with.
+If a table the store needs is missing, every method that reads or writes it returns the database error that names the table. No method reports an empty result in its place, and a not-found answer does not count. A worktree that is bound to a task reads back with every field it was written with.
 
 ## Delivery rows
 
@@ -16,7 +16,7 @@ Only a pending land row can be marked as delivered. A host row is already delive
 
 ## Malformed or damaged records
 
-A sandbox, event or egress write with a missing or unknown field is refused, and an empty list of task commits writes nothing. A stored timestamp that cannot be parsed is reported as index corruption. It is never read as year one. An unparsable branch lock expiry reads as no expiry. If the event log cannot be read, the derived sandbox state is an error. A database whose tables cannot be created, or that cannot be migrated, is refused when it is opened.
+A sandbox, event or egress write with a missing or unknown field is refused, and an empty list of task commits writes nothing. A stored timestamp that cannot be parsed is reported as index corruption. It is never read as year one. An unparsable branch lock expiry reads as no expiry. That is the existing behaviour, pinned on purpose so that any change to it is a decision; unlike the egress timestamp, it is not yet reported as corruption. If the event log cannot be read, the derived sandbox state is an error. A database whose tables cannot be created, or that cannot be migrated, is refused when it is opened.
 
 ## Nothing can be kept
 
@@ -24,4 +24,4 @@ If no audit id can be generated, both audit appenders refuse and write nothing. 
 
 ## Measured
 
-At the base, the CI Test job reported 83.5% statement coverage for this package. On Linux, the package profile at the branch head reports 95.1% of 717 statements. For each new test, the subject was removed and the test failed again. All 24 such removals failed on a named test, and none failed to compile. The 95% acceptance is measured by the CI Test job on main, so the ticket stays open until that run reports it.
+At the base, the CI Test job reported 83.5% statement coverage for this package. On Linux, the package profile at the branch head reports 95.1% of 717 statements. For each new test, the subject was removed and the test failed again: 24 removals, each failing a named test and none failing to compile. For the missing-table tests, the removal was the table drop itself, and every one of their cases failed. The 95% acceptance is measured by the CI Test job on main, so the ticket stays open until that run reports it.
