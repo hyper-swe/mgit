@@ -89,3 +89,19 @@ func TestNew_RefusesADatabaseItCannotMigrate(t *testing.T) {
 	require.ErrorContains(t, err, "migrate")
 	require.ErrorContains(t, err, "add column worktrees.fork_base")
 }
+
+// Only a pending sandbox-land row can be marked delivered: a host row is refused
+// as an invalid transition, and a legacy row of unknown origin is refused too.
+// Refs: MGIT-9.7, MGIT-323
+func TestRecordDelivered_RefusesHostAndLegacyRows(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, s.AppendTaskCommits(ctx, []TaskCommitInsert{{TaskID: "MGIT-9.7", CommitHash: "host97", ContentHash: "c97", Position: 0, Origin: OriginHost}}))
+	require.NoError(t, s.AppendTaskCommit(ctx, TaskCommitInsert{TaskID: "MGIT-9.7", CommitHash: "legacy97", Position: 1}))
+	rows, err := s.GetTaskCommits(ctx, "MGIT-9.7")
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+
+	require.ErrorContains(t, s.RecordDelivered(ctx, []CommitRecord{rows[0]}), "invalid admission transition")
+	require.Error(t, s.RecordDelivered(ctx, []CommitRecord{rows[1]}))
+}
