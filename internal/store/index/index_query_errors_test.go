@@ -36,15 +36,24 @@ func TestStoreMethods_ReturnTheErrorWhenTheirTableIsGone(t *testing.T) {
 		{"ListSandboxes", "sandboxes", func(ctx context.Context, s *Store) error { _, err := s.ListSandboxes(ctx); return err }},
 		{"SetSandboxState", "sandboxes", func(ctx context.Context, s *Store) error { return s.SetSandboxState(ctx, "01SANDBOX97", "stopped") }},
 		{"DeleteSandbox", "sandboxes", func(ctx context.Context, s *Store) error { return s.DeleteSandbox(ctx, "01SANDBOX97") }},
-		{"ListSandboxEvents", "sandbox_events", func(ctx context.Context, s *Store) error { _, err := s.ListSandboxEvents(ctx, "01SANDBOX97"); return err }},
-		{"ListEgressBySandbox", "sandbox_egress_log", func(ctx context.Context, s *Store) error { _, err := s.ListEgressBySandbox(ctx, "01SANDBOX97"); return err }},
+		{"ListSandboxEvents", "sandbox_events", func(ctx context.Context, s *Store) error {
+			_, err := s.ListSandboxEvents(ctx, "01SANDBOX97")
+			return err
+		}},
+		{"ListEgressBySandbox", "sandbox_egress_log", func(ctx context.Context, s *Store) error {
+			_, err := s.ListEgressBySandbox(ctx, "01SANDBOX97")
+			return err
+		}},
 		{"ListEgressByTask", "sandbox_egress_log", func(ctx context.Context, s *Store) error { _, err := s.ListEgressByTask(ctx, "MGIT-9.7"); return err }},
 		{"ListBranches", "branches", func(ctx context.Context, s *Store) error { _, err := s.ListBranches(ctx); return err }},
 		{"DeleteBranch", "branches", func(ctx context.Context, s *Store) error { return s.DeleteBranch(ctx, "task/MGIT-9.7") }},
 		{"UpdateBranchHead", "branches", func(ctx context.Context, s *Store) error { return s.UpdateBranchHead(ctx, "task/MGIT-9.7", "h") }},
 		{"GetTaskCommits", "task_commits", func(ctx context.Context, s *Store) error { _, err := s.GetTaskCommits(ctx, "MGIT-9.7"); return err }},
 		{"GetCommitProvenance", "task_commits", func(ctx context.Context, s *Store) error { _, _, err := s.GetCommitProvenance(ctx, "h"); return err }},
-		{"GetLabeledTaskCommits", "content_admissions", func(ctx context.Context, s *Store) error { _, err := s.GetLabeledTaskCommits(ctx, "MGIT-9.7"); return err }},
+		{"GetLabeledTaskCommits", "content_admissions", func(ctx context.Context, s *Store) error {
+			_, err := s.GetLabeledTaskCommits(ctx, "MGIT-9.7")
+			return err
+		}},
 		{"GetContentCommits", "content_admissions", func(ctx context.Context, s *Store) error { _, err := s.GetContentCommits(ctx, "MGIT-9.7"); return err }},
 		{"RequireContentCommit", "content_admissions", func(ctx context.Context, s *Store) error { return s.RequireContentCommit(ctx, "h") }},
 		{"LandAdmissions", "content_admissions", func(ctx context.Context, s *Store) error { _, _, err := s.LandAdmissions(ctx); return err }},
