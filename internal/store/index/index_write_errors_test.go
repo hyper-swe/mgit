@@ -90,10 +90,10 @@ func TestNew_RefusesADatabaseItCannotMigrate(t *testing.T) {
 	require.ErrorContains(t, err, "add column worktrees.fork_base")
 }
 
-// Only a pending sandbox-land row can be marked delivered: a host row is refused
-// as an invalid transition, and a legacy row of unknown origin is refused too.
-// Refs: MGIT-9.7, MGIT-323
-func TestRecordDelivered_RefusesHostAndLegacyRows(t *testing.T) {
+// A host row is written already delivered, so marking it delivered changes
+// nothing; a legacy row of unknown origin is refused as ambiguous, never given
+// an origin by inference. Refs: MGIT-9.7, MGIT-323
+func TestRecordDelivered_SkipsHostRowsAndRefusesLegacyRows(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	require.NoError(t, s.AppendTaskCommits(ctx, []TaskCommitInsert{{TaskID: "MGIT-9.7", CommitHash: "host97", ContentHash: "c97", Position: 0, Origin: OriginHost}}))
@@ -102,6 +102,7 @@ func TestRecordDelivered_RefusesHostAndLegacyRows(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 
-	require.ErrorContains(t, s.RecordDelivered(ctx, []CommitRecord{rows[0]}), "invalid admission transition")
-	require.Error(t, s.RecordDelivered(ctx, []CommitRecord{rows[1]}))
+	require.NoError(t, s.RecordDelivered(ctx, []CommitRecord{rows[0]}))
+	require.NoError(t, s.RequireContentCommit(ctx, "host97"))
+	require.ErrorContains(t, s.RecordDelivered(ctx, []CommitRecord{rows[1]}), "ambiguous content eligibility")
 }
