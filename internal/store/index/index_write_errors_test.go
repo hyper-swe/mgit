@@ -106,3 +106,51 @@ func TestRecordDelivered_SkipsHostRowsAndRefusesLegacyRows(t *testing.T) {
 	require.NoError(t, s.RequireContentCommit(ctx, "host97"))
 	require.ErrorContains(t, s.RecordDelivered(ctx, []CommitRecord{rows[1]}), "ambiguous content eligibility")
 }
+
+// The store refuses malformed input before it touches the database, and an
+// empty batch of task commits is a no-op. Refs: MGIT-9.7
+func TestStoreWrites_RefuseMalformedInput(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	require.ErrorContains(t, s.UpsertSandbox(ctx, nil), "registration must not be nil")
+	require.Error(t, s.UpsertSandbox(ctx, &model.SandboxRegistration{}))
+	require.ErrorContains(t, s.SetSandboxState(ctx, "01SANDBOX97", "no-such-state"), "unknown state")
+	require.Error(t, s.AppendSandboxEvent(ctx, &model.SandboxEvent{}))
+	require.Error(t, s.AppendEgressRecord(ctx, &model.EgressRecord{}))
+
+	require.NoError(t, s.AppendTaskCommits(ctx, nil))
+	rows, err := s.GetTaskCommits(ctx, "MGIT-9.7")
+	require.NoError(t, err)
+	require.Empty(t, rows)
+}
+
+// The read-only registry reader reports a registry it cannot read, rather than
+// an empty list of sandboxes. Refs: MGIT-9.7
+func TestReadSandboxRegistrations_AMissingRegistryIsAnError(t *testing.T) {
+	regs, err := ReadSandboxRegistrations(context.Background(), filepath.Join(t.TempDir(), "absent.db"))
+	require.ErrorContains(t, err, "read sandbox registry schema")
+	require.Nil(t, regs)
+}
+
+// A database whose content_admissions table was replaced by a view cannot take
+// that table's index: New refuses it while creating the tables.
+// Refs: MGIT-9.7, MGIT-323
+func TestNew_RefusesADatabaseWhoseTablesCannotBeCreated(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "index.db")
+	s, err := New(dbPath, fixedClock())
+	require.NoError(t, err)
+	ctx := context.Background()
+	require.NoError(t, s.WriteTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DROP TABLE content_admissions"); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "CREATE VIEW content_admissions AS SELECT 1 AS id")
+		return err
+	}))
+	require.NoError(t, s.Close())
+
+	reopened, err := New(dbPath, fixedClock())
+	require.Nil(t, reopened)
+	require.ErrorContains(t, err, "create tables")
+}
