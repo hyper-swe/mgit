@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Go standard library. The guest archive checksums match the Go
   publisher's Linux amd64 and arm64 archives. `govulncheck` stays enabled
   without exclusions.
+- `golang.org/x/net` moves to v0.64.0, a security fix, and with it
+  `golang.org/x/crypto` v0.60.0, `golang.org/x/sys` v0.50.0,
+  `golang.org/x/text` v0.44.0, `golang.org/x/sync` v0.25.0 and
+  `golang.org/x/mod` v0.42.0.
 
 ## [0.8.3] - 2026-12-09
 
