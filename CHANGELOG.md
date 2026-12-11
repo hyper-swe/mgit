@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Build and guest verification toolchains use Go 1.26.12, a security fix in
+  the Go standard library. The guest archive checksums match the Go
+  publisher's Linux amd64 and arm64 archives. `govulncheck` stays enabled
+  without exclusions.
+
 ## [0.8.3] - 2026-12-09
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and
