@@ -1,6 +1,6 @@
 module github.com/hyper-swe/mgit
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/Code-Hex/vz/v3 v3.7.1
