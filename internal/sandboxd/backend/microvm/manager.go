@@ -222,12 +222,14 @@ type NotifyRegistrar interface {
 
 // Config wires the shared manager's dependencies.
 type Config struct {
-	Backend     string                                    // model.Backend* this platform reports
-	WorkDir     string                                    // sandbox-local state root; never the worktree
-	Resolve     func(imageRef string) (ImagePaths, error) // verified image resolution (FR-17.17)
-	Hypervisor  Hypervisor
-	GuestDialer GuestDialer // exec transport into the guest; nil = exec unavailable
-	PeerBinder  PeerBinder  // channel peer-identity binder (SEC-10); nil disables
+	// LeaseDelivery is the capability configured by the backend factory.
+	LeaseDelivery model.LeaseDelivery
+	Backend       string                                    // model.Backend* this platform reports
+	WorkDir       string                                    // sandbox-local state root; never the worktree
+	Resolve       func(imageRef string) (ImagePaths, error) // verified image resolution (FR-17.17)
+	Hypervisor    Hypervisor
+	GuestDialer   GuestDialer // exec transport into the guest; nil = exec unavailable
+	PeerBinder    PeerBinder  // channel peer-identity binder (SEC-10); nil disables
 	// NotifyRegistrar starts/stops each sandbox's per-VM guest->host notify
 	// listener (the auto-land trigger) across its lifecycle. Optional: nil
 	// disables auto-land (the host-initiated land path is unaffected). Only used
@@ -320,6 +322,9 @@ func (m *Manager) SetInternalExec(auditor model.SandboxEventAppender, identity m
 	m.internalAudit = auditor
 	m.internalIdentity = &identity
 }
+
+// DeclaredLeaseDelivery returns the capability of this manager configuration.
+func (m *Manager) DeclaredLeaseDelivery() model.LeaseDelivery { return m.cfg.LeaseDelivery }
 
 // NewManager validates the configuration and returns a Manager.
 func NewManager(cfg Config) (*Manager, error) {
@@ -452,6 +457,10 @@ func (m *Manager) Launch(ctx context.Context, opts model.SandboxLaunchOptions) (
 		return nil, err
 	}
 
+	// Report the serving VM's own evidence, only on the launch result.
+	if reporter, ok := vm.(interface{ LaunchedLeaseDelivery() model.LeaseDelivery }); opts.ReviewLease && ok {
+		info.LeaseDelivery = reporter.LaunchedLeaseDelivery()
+	}
 	m.cfg.Logger.Info("sandbox launched", "event", "launched", "backend", m.cfg.Backend,
 		"sandbox_id", id, "task_id", opts.TaskID, "network_mode", opts.Network.Mode)
 	return &info, nil

@@ -328,6 +328,12 @@ const (
 	LeaseDeliveryReadonlyCopy LeaseDelivery = "readonly-copy"
 )
 
+// LeaseDeliveryDeclarer describes a configured manager's capability, not evidence
+// of how a particular launch delivered its lease.
+type LeaseDeliveryDeclarer interface {
+	DeclaredLeaseDelivery() LeaseDelivery
+}
+
 // SandboxInfo describes one registered sandbox. State is derived from
 // the latest sandbox_events row, never stored mutably. NetworkMode and
 // NetworkAllowlist mirror the immutable launch-time policy so audits
@@ -498,6 +504,19 @@ type NetworkModeEnforcer interface {
 	// SupportsNetworkMode returns nil when this backend can enforce mode, or
 	// an error naming what it cannot enforce and what to use instead.
 	SupportsNetworkMode(mode string) error
+}
+
+// BootImageChecker is an OPTIONAL SandboxManager extension by which a backend
+// answers, at registration, whether it can boot a guest base at all. Each
+// backend boots one shape of base, and the mismatch is knowable before
+// anything is created; without this, registration succeeds and the first
+// command is what refuses. Implementations MUST delegate to the same function
+// their boot path uses. Refs: FEAT-3.347.12, MGIT-233
+type BootImageChecker interface {
+	// CheckBootImage returns nil when this backend can boot imageRef, or when
+	// it cannot tell; otherwise the error its boot would give, which wraps
+	// ErrGuestBaseUnbootable.
+	CheckBootImage(imageRef string) error
 }
 
 // WorktreeLayoutChecker is an OPTIONAL SandboxManager extension by which a

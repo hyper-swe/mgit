@@ -204,6 +204,8 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 		detail := "the lease could not be sealed in the guest"
 		if err == nil {
 			detail += ": " + clip(seal.Stderr, 300) // the seal's own words; they name no bundle content
+		} else {
+			detail += ": " + clip([]byte(err.Error()), 300) // the launch or transport error, which was dropped
 		}
 		return nil, refuse(reviewprep.CodePolicyUnenforcable, detail)
 	}

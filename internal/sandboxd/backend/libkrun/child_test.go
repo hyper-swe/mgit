@@ -185,3 +185,15 @@ func TestWriteHandshake_NilPipe_DoesNotPanic(t *testing.T) {
 	// A hand-run child has no fd-3 pipe; reporting must degrade, not crash.
 	writeHandshake(nil, testChildLogger(), childHandshake{OK: true})
 }
+
+func TestReviewChildReportsConfiguredCopy(t *testing.T) {
+	spec := baseSpec(model.NetworkModeNone, shortTempDir(t))
+	spec.ReviewLease = true
+	spec.WorktreeHostDir, spec.WorktreePath, spec.WorktreeTag = "/private/stage", "/lease", "work"
+	var report bytes.Buffer
+	childRun(&fakeKrun{}, spec, &report, testChildLogger(), testClock())
+	lines := decodeHandshakes(t, &report)
+	if len(lines) != 2 || !lines[0].OK || lines[0].Delivery != model.LeaseDeliveryReadonlyCopy || lines[1].Delivery != "" {
+		t.Fatalf("unexpected configuration and boot failure reports: %+v", lines)
+	}
+}

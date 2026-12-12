@@ -45,6 +45,15 @@ type CeilingManager struct {
 	reservedMB    int
 }
 
+// DeclaredLeaseDelivery preserves the wrapped manager's declaration. A manager
+// without the optional capability has no declaration.
+func (c *CeilingManager) DeclaredLeaseDelivery() model.LeaseDelivery {
+	if source, ok := c.inner.(model.LeaseDeliveryDeclarer); ok {
+		return source.DeclaredLeaseDelivery()
+	}
+	return ""
+}
+
 // NewCeilingManager wraps inner with the global ceiling.
 // defaultMemoryMB is the memory accounted for requests that leave
 // MemoryMB unresolved; values <= 0 select the NFR-17.5 fallback.
@@ -77,6 +86,15 @@ func (c *CeilingManager) SupportsNetworkMode(mode string) error {
 func (c *CeilingManager) CheckWorktreeLayout(worktreePath string) error {
 	if e, ok := c.inner.(model.WorktreeLayoutChecker); ok {
 		return e.CheckWorktreeLayout(worktreePath)
+	}
+	return nil
+}
+
+// CheckBootImage forwards the backend's model.BootImageChecker check, for the
+// same reason. Refs: MGIT-251, FEAT-3.347.12
+func (c *CeilingManager) CheckBootImage(imageRef string) error {
+	if e, ok := c.inner.(model.BootImageChecker); ok {
+		return e.CheckBootImage(imageRef)
 	}
 	return nil
 }

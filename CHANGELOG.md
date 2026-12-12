@@ -7,8 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Build and guest verification toolchains use Go 1.26.12, a security fix in
+  the Go standard library. The guest archive checksums match the Go
+  publisher's Linux amd64 and arm64 archives. `govulncheck` stays enabled
+  without exclusions.
+- `golang.org/x/net` moves to v0.64.0, a security fix, and with it
+  `golang.org/x/crypto` v0.60.0, `golang.org/x/sys` v0.50.0,
+  `golang.org/x/text` v0.44.0, `golang.org/x/sync` v0.25.0 and
+  `golang.org/x/mod` v0.42.0.
+
+## [0.8.3] - 2026-12-09
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
 ### Added
 
+- A review now runs on the Linux libkrun backend. The daemon gives the guest a
+  read-only copy of the review bundle, and the launch is accepted only when both
+  read-only shares were set up for that guest. Before, this backend refused the
+  review. A daemon running as root, with the root group or under the reviewer's
+  own id still refuses it, and so does the macOS libkrun daemon. Refs:
+  FEAT-3.347.1.14.2
 - Task rows now say whether they were delivered to the host: a `delivery` field
   (`delivered`, `undelivered` or `unknown`) in `show --task-id`, `log
   --task-id`, `export --format json`, the HTTP task-commits endpoint and the MCP

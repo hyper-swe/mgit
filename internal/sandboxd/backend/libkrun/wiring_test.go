@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -583,5 +584,40 @@ func TestReviewStageReleasedWhenChildExits(t *testing.T) {
 	}
 	if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("stage handle after exit: %v, want closed", err)
+	}
+}
+
+func TestConfirmedDeliveryRequiresStageAndMatchingChildReport(t *testing.T) {
+	f, err := os.Open(t.TempDir()) //nolint:gosec // test-owned temporary directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	const copyMode = model.LeaseDeliveryReadonlyCopy
+	want := model.LeaseDelivery("")
+	if runtime.GOOS == "linux" {
+		want = copyMode
+	}
+	for _, tc := range []struct {
+		name   string
+		stage  *os.File
+		path   string
+		review bool
+		hs     childHandshake
+		want   model.LeaseDelivery
+	}{
+		{"confirmed stage", f, f.Name(), true, childHandshake{OK: true, Delivery: copyMode}, want},
+		{"missing report", f, f.Name(), true, childHandshake{OK: true}, ""},
+		{"failed configuration", f, f.Name(), true, childHandshake{Delivery: copyMode}, ""},
+		{"ordinary guest", f, f.Name(), false, childHandshake{OK: true, Delivery: copyMode}, ""},
+		{"missing stage", nil, f.Name(), true, childHandshake{OK: true, Delivery: copyMode}, ""},
+		{"different stage", f, f.Name() + ".other", true, childHandshake{OK: true, Delivery: copyMode}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := krunVM{sealedStage: tc.stage, spec: vmSpec{ReviewLease: tc.review, WorktreeHostDir: tc.path}}
+			if got := v.confirmedDelivery(tc.hs); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

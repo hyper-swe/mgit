@@ -500,3 +500,63 @@ func TestNewGuestCtx_UnbindableHostPeer_FailsBeforeTouchingLibkrun(t *testing.T)
 		t.Errorf("libkrun was touched despite the peer failing: %q", api.seq())
 	}
 }
+
+func TestReviewDeliveryRequiresBothConfiguredReadonlyShares(t *testing.T) {
+	spec := baseSpec(model.NetworkModeNone, shortTempDir(t))
+	spec.ReviewLease = true
+	spec.WorktreeHostDir, spec.WorktreePath, spec.WorktreeTag = "/private/stage", "/lease", "work"
+	gc, err := newGuestCtx(&fakeKrun{}, spec, netDeps{auth: &stubAuthorizer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gc.Close() })
+	if got := gc.reviewDelivery(spec); got != model.LeaseDeliveryReadonlyCopy {
+		t.Fatalf("configured review: got %q", got)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*guestCtx)
+	}{
+		{"missing lease", func(g *guestCtx) { g.shares = g.shares[:1] }},
+		{"writable root", func(g *guestCtx) { g.shares[0].readOnly = false }},
+		{"writable lease", func(g *guestCtx) { g.shares[1].readOnly = false }},
+		{"wrong source", func(g *guestCtx) { g.shares[1].path = "/elsewhere" }},
+		{"wrong root source", func(g *guestCtx) { g.shares[0].path = "/elsewhere" }},
+		{"extra share", func(g *guestCtx) { g.shares = append(g.shares, configuredShare{}) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &guestCtx{shares: append([]configuredShare(nil), gc.shares...)}
+			tc.change(g)
+			if got := g.reviewDelivery(spec); got != "" {
+				t.Fatalf("unexpected delivery %q", got)
+			}
+		})
+	}
+}
+
+func TestReviewDeliveryRequiresValidReviewSpec(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*vmSpec)
+		want model.LeaseDelivery
+	}{
+		{"valid", func(*vmSpec) {}, model.LeaseDeliveryReadonlyCopy},
+		{"ordinary launch", func(s *vmSpec) { s.ReviewLease = false }, ""},
+		{"empty staged directory", func(s *vmSpec) { s.WorktreeHostDir = "" }, ""},
+		{"empty lease tag", func(s *vmSpec) { s.WorktreeTag = "" }, ""},
+		{"root tag reused", func(s *vmSpec) { s.WorktreeTag = rootFSTag }, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := vmSpec{ReviewLease: true, RootDir: "/root-fixture", WorktreeHostDir: "/stage-fixture", WorktreeTag: "work"}
+			tc.edit(&s)
+			// Match the edited spec so a share mismatch cannot mask a missing guard.
+			g := guestCtx{shares: []configuredShare{
+				{rootFSTag, s.RootDir, true},
+				{s.WorktreeTag, s.WorktreeHostDir, true},
+			}}
+			if got := g.reviewDelivery(s); got != tc.want {
+				t.Errorf("reviewDelivery = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

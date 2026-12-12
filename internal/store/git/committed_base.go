@@ -62,6 +62,18 @@ func (r *Repository) UncommittedAgainst(committed map[string]string) ([]string, 
 // nothing is written.
 // Refs: MGIT-283, ADR-008 §2
 func (cs *CommitStore) CreateDetachedCommit(c *model.Commit, parent string, files []SnapshotFile) (string, error) {
+	tree, err := cs.WriteSnapshotTree(files)
+	if err != nil {
+		return "", err
+	}
+	return cs.CreateDetachedCommitForTree(c, parent, tree)
+}
+
+// WriteSnapshotTree writes the blobs and trees of exactly files and returns the
+// root tree's id. It moves no ref, so it needs no repo lock: the objects are
+// unreachable until a commit names them, and gc deletes only the loose objects
+// it has packed, which are the reachable ones. Refs: MGIT-120, MGIT-283
+func (cs *CommitStore) WriteSnapshotTree(files []SnapshotFile) (string, error) {
 	st := cs.repo.repo.Storer
 	entries := make(map[string]blobEntry, len(files))
 	for _, f := range files {
@@ -78,6 +90,14 @@ func (cs *CommitStore) CreateDetachedCommit(c *model.Commit, parent string, file
 	if err != nil {
 		return "", err
 	}
+	return tree.String(), nil
+}
+
+// CreateDetachedCommitForTree is CreateDetachedCommit's second half, for a tree
+// WriteSnapshotTree has already written. Refs: MGIT-120, MGIT-283
+func (cs *CommitStore) CreateDetachedCommitForTree(c *model.Commit, parent, treeID string) (string, error) {
+	st := cs.repo.repo.Storer
+	tree := plumbing.NewHash(treeID)
 	// The parent already IS this tree: there is nothing to record, so no
 	// commit is written and the parent is the fork base.
 	if parent != "" {

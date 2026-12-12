@@ -284,6 +284,7 @@ func guestEnv(cfg microvm.VMConfig) []string {
 
 // krunVM adapts one re-exec child process to the manager's lifecycle seam.
 type krunVM struct {
+	delivery    model.LeaseDelivery
 	sealedStage *os.File
 	spec        vmSpec
 	exePath     string
@@ -348,9 +349,26 @@ func (v *krunVM) Start(ctx context.Context) error {
 	done := make(chan struct{})
 	v.mu.Lock()
 	v.child, v.waitDone = child, done
+	v.delivery = v.confirmedDelivery(hs)
 	v.mu.Unlock()
 	go v.watch(child, dec, done)
 	return nil
+}
+
+func (v *krunVM) confirmedDelivery(hs childHandshake) model.LeaseDelivery {
+	if runtime.GOOS == "linux" && hs.OK && v.spec.ReviewLease && hs.Delivery == model.LeaseDeliveryReadonlyCopy &&
+		v.sealedStage != nil && v.sealedStage.Name() == v.spec.WorktreeHostDir {
+		return hs.Delivery
+	}
+	return ""
+}
+
+// LaunchedLeaseDelivery is confirmed by the host child that configured the VM
+// and the staging handle held by its parent. It is not the manager declaration.
+func (v *krunVM) LaunchedLeaseDelivery() model.LeaseDelivery {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.delivery
 }
 
 // kvmError reports why this host's KVM device cannot be opened, or nil.
