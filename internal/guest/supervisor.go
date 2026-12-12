@@ -154,6 +154,7 @@ func (s *Supervisor) Execute(ctx context.Context, req model.ExecRequest, stdout,
 	if err := startAs(cmd, ran); err != nil {
 		return Outcome{}, fmt.Errorf("guest exec: identity: %w", err)
 	}
+	sweep := setProcessGroup(cmd) // own process group: a cancel stops the child and its descendants. Refs: HSWE-17.7.3.2
 	if req.Dir != "" {
 		cmd.Dir = req.Dir
 	}
@@ -164,6 +165,9 @@ func (s *Supervisor) Execute(ctx context.Context, req model.ExecRequest, stdout,
 	cmd.Stderr = stderr
 
 	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		sweep() // cancelled: nothing of the group may outlive the exec
+	}
 
 	outcome := Outcome{RanAs: &ran}
 	if cmd.ProcessState != nil {
@@ -174,6 +178,9 @@ func (s *Supervisor) Execute(ctx context.Context, req model.ExecRequest, stdout,
 		}
 	}
 	if runErr != nil {
+		if ctx.Err() != nil {
+			return outcome, fmt.Errorf("guest exec: aborted: %w", ctx.Err())
+		}
 		var exitErr *exec.ExitError
 		if errors.As(runErr, &exitErr) {
 			return outcome, nil // non-zero exit is a valid outcome
