@@ -36,7 +36,9 @@ func TestStoreMethods_ReturnTheErrorWhenTheirTableIsGone(t *testing.T) {
 		{"GetWorktreeByTask", "worktrees", func(ctx context.Context, s *Store) error { _, err := s.GetWorktreeByTask(ctx, "MGIT-9.7"); return err }},
 		{"DeleteWorktree", "worktrees", func(ctx context.Context, s *Store) error { return s.DeleteWorktree(ctx, "/tmp/wt97") }},
 		{"ListSandboxes", "sandboxes", func(ctx context.Context, s *Store) error { _, err := s.ListSandboxes(ctx); return err }},
-		{"SetSandboxState", "sandboxes", func(ctx context.Context, s *Store) error { return s.SetSandboxState(ctx, "01SANDBOX97", model.StateSuspended) }},
+		{"SetSandboxState", "sandboxes", func(ctx context.Context, s *Store) error {
+			return s.SetSandboxState(ctx, "01SANDBOX97", model.StateSuspended)
+		}},
 		{"DeleteSandbox", "sandboxes", func(ctx context.Context, s *Store) error { return s.DeleteSandbox(ctx, "01SANDBOX97") }},
 		{"ListSandboxEvents", "sandbox_events", func(ctx context.Context, s *Store) error {
 			_, err := s.ListSandboxEvents(ctx, "01SANDBOX97")
