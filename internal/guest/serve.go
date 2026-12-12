@@ -18,6 +18,11 @@ import (
 // after SIGTERM before the whole group gets SIGKILL. Refs: HSWE-17.7.3.2
 const execKillGrace = 2 * time.Second
 
+// execPipeBound is how long after a cancel the supervisor still waits on the
+// exec's output pipes before closing them. It is longer than execKillGrace, so
+// the group's SIGKILL comes first. Refs: HSWE-17.7.3.2.1
+const execPipeBound = execKillGrace + time.Second
+
 // Serve handles one exec connection: decode the request, stream the
 // child's stdout/stderr as frames, and send a terminal result frame
 // carrying the exit code and resource usage (reported to the host). The
