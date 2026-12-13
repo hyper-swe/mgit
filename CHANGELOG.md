@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `mgit sandbox remove` now takes the generated sandbox block out of
+  `AGENTS.md` and `CLAUDE.md`, so a later agent in the worktree is not told that
+  its shell runs in a microVM that no longer exists.
+
 ### Changed
 
 - Build and guest verification toolchains use Go 1.26.12, a security fix in

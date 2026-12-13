@@ -42,3 +42,49 @@ func upsertMarkedFile(path, begin, end, section string) error {
 	}
 	return nil
 }
+
+// stripMarked returns body without any block between the begin and end
+// markers. A block appended at the end also gives back the blank line that
+// was added before it. found is false when body holds no block.
+func stripMarked(body, begin, end string) (out string, found bool) {
+	for {
+		start := strings.Index(body, begin)
+		stop := strings.Index(body, end)
+		if start < 0 || stop <= start {
+			return body, found
+		}
+		before, after := body[:start], strings.TrimPrefix(body[stop+len(end):], "\n")
+		if after == "" && strings.HasSuffix(before, "\n\n") {
+			before = strings.TrimSuffix(before, "\n")
+		}
+		body, found = before+after, true
+	}
+}
+
+// stripMarkedFile removes the marked block from path. A regular file left
+// with nothing but space held only the block, so it is removed; a symlink
+// is kept and its target rewritten. A missing file or one with no block is
+// left alone.
+func stripMarkedFile(path, begin, end string) error {
+	existing, err := os.ReadFile(path) //nolint:gosec // worktree-owned generated file
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", filepath.Base(path), err)
+	}
+	out, found := stripMarked(string(existing), begin, end)
+	if !found {
+		return nil
+	}
+	if info, lerr := os.Lstat(path); lerr == nil && info.Mode().IsRegular() && strings.TrimSpace(out) == "" {
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("remove %s: %w", filepath.Base(path), err)
+		}
+		return nil
+	}
+	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { //nolint:gosec // worktree-owned generated file
+		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}

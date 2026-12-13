@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/hyper-swe/mgit/internal/agentadapter"
 	"github.com/hyper-swe/mgit/internal/model"
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
 )
@@ -115,5 +116,17 @@ func clearSandboxOwner(w io.Writer, info *model.SandboxInfo, task string) {
 	}
 	if err := gitstore.ClearSandboxOwner(info.WorktreePath, task); err != nil {
 		_, _ = fmt.Fprintf(w, "warning: the owner record in %s/.mgit was not cleared (%v)\n", info.WorktreePath, err)
+	}
+}
+
+// removeSandboxBlocks takes the generated sandbox blocks out of the removed
+// sandbox's worktree. The sandbox is already gone, so a failure warns.
+// Refs: HSWE-47.8
+func removeSandboxBlocks(w io.Writer, info *model.SandboxInfo) {
+	if info == nil || info.WorktreePath == "" {
+		return
+	}
+	if err := agentadapter.RemoveSandboxBlocks(info.WorktreePath); err != nil {
+		_, _ = fmt.Fprintf(w, "warning: the sandbox block in %s was not removed (%v)\n", info.WorktreePath, err)
 	}
 }

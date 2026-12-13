@@ -1,6 +1,7 @@
 package agentadapter
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -86,6 +87,16 @@ func ContainmentStatusLine(c Containment) string {
 func UpsertClaudeMd(worktreePath string, env SandboxEnv) error {
 	path := worktreeFilePath(worktreePath, ClaudeMdFile)
 	return upsertMarkedFile(path, claudeMdBeginMarker, claudeMdEndMarker, RenderClaudeMdSection(env))
+}
+
+// RemoveSandboxBlocks takes the generated block out of the worktree's
+// CLAUDE.md and AGENTS.md once its sandbox is gone, so neither goes on
+// telling an agent that its shell is routed into a microVM. Refs: HSWE-47.8
+func RemoveSandboxBlocks(worktreePath string) error {
+	return errors.Join(
+		stripMarkedFile(worktreeFilePath(worktreePath, ClaudeMdFile), claudeMdBeginMarker, claudeMdEndMarker),
+		stripMarkedFile(worktreeFilePath(worktreePath, AgentsMdFile), claudeMdBeginMarker, claudeMdEndMarker),
+	)
 }
 
 // RenderClaudeMdSection renders the marked CLAUDE.md knowledge section
