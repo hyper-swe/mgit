@@ -27,6 +27,11 @@ func TestWrites_InTaskBoundRepository_KeepTheBinding(t *testing.T) {
 	_, err = env.rollbk.PreviewRollback(ctx, RollbackRequest{TaskID: "MGIT-9.1"})
 	assert.ErrorIs(t, err, model.ErrTaskMismatch)
 
+	for _, dryRun := range []bool{true, false} {
+		_, err = env.squash.SquashTask(ctx, SquashRequest{TaskID: "MGIT-9.1", DryRun: dryRun})
+		assert.ErrorIs(t, err, model.ErrTaskMismatch, "dry_run=%v", dryRun)
+	}
+
 	mine, err := env.commit.CreateCommit(ctx, CreateCommitRequest{AllowEmpty: true})
 	require.NoError(t, err)
 	assert.Equal(t, "MGIT-9.2", mine.TaskID.String())
