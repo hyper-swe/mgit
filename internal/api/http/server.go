@@ -274,6 +274,9 @@ func (s *Server) squashHandler(c echo.Context) error {
 	}
 
 	commit, err := s.squash.SquashTask(c.Request().Context(), req)
+	if errors.Is(err, model.ErrTaskMismatch) {
+		return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+	}
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
