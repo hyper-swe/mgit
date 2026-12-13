@@ -157,6 +157,9 @@ func (s *RollbackService) PreviewRollback(ctx context.Context, req RollbackReque
 // undo, folds them into inverse diffs and refuses dirty paths, building the
 // revert commit without writing it. Refs: FR-6, FR-6.2, MGIT-54, HSWE-17.82.2
 func (s *RollbackService) planRollback(ctx context.Context, req RollbackRequest, records []index.CommitRecord) (*rollbackPlan, error) {
+	if _, err := taskForWrite(s.repo, req.TaskID); err != nil {
+		return nil, fmt.Errorf("rollback task %s: %w", req.TaskID, err)
+	}
 	target, err := s.rollbackTarget(ctx, req)
 	if err != nil {
 		return nil, err
