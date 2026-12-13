@@ -210,7 +210,8 @@ func (s *Server) createCommitHandler(c echo.Context) error {
 	}
 
 	commit, err := s.commit.CreateCommit(c.Request().Context(), req)
-	if errors.Is(err, model.ErrNothingToCommit) || errors.Is(err, model.ErrFileTooLarge) {
+	if errors.Is(err, model.ErrNothingToCommit) || errors.Is(err, model.ErrTaskMismatch) ||
+		errors.Is(err, model.ErrFileTooLarge) {
 		return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 	}
 	if err != nil {
@@ -296,6 +297,9 @@ func (s *Server) rollbackHandler(c echo.Context) error {
 	}
 
 	commit, err := s.rollback.RollbackTask(c.Request().Context(), req)
+	if errors.Is(err, model.ErrTaskMismatch) {
+		return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+	}
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
