@@ -16,6 +16,9 @@ import (
 // `sandbox launch` does, before it pulls an image or writes a base cache. The
 // base is only usable by the sandbox, and a compose on Windows died on a
 // symlink privilege error after the download.
+//
+// The file name carries no _windows suffix on purpose: Go builds such a file on
+// Windows only, and this test sets the host platform itself.
 func TestSandboxBaseFrom_OnWindows_RefusesBeforeAnyPullOrWrite(t *testing.T) {
 	old := sandboxHostOS
 	sandboxHostOS = "windows"
@@ -33,8 +36,8 @@ func TestSandboxBaseFrom_OnWindows_RefusesBeforeAnyPullOrWrite(t *testing.T) {
 	out, err := runCLIOut(t, "sandbox", "base", "from", "registry.invalid/none:0")
 	require.Error(t, err, out)
 	assert.ErrorIs(t, err, model.ErrSandboxBackendUnavailable)
-	assert.Contains(t, err.Error(), "not available on Windows yet")
-	assert.NotContains(t, err.Error(), "registry.invalid")
+	// The same sentence as sandbox launch, and nothing about the reference.
+	assert.EqualError(t, err, sandboxPlatformRefusal("windows").Error())
 
 	entries, readErr := os.ReadDir(cache)
 	require.NoError(t, readErr)
