@@ -162,7 +162,7 @@ func (b *doctorBinding) resolve(ctx context.Context) (string, error) {
 func doctorChecks(app *App, connect connectFunc, listDaemons hostDaemonLister) []doctor.Check {
 	binding := &doctorBinding{app: app, connect: connect}
 	vmm := memoVMM(probeDaemonVMM)
-	return []doctor.Check{
+	return onPlatform(sandboxHostOS, []doctor.Check{
 		doctor.NestedGitCheck{Scan: func() ([]string, error) {
 			return gitstore.NewWorktreeStore(app.Repo).RecordedNestedRepos(context.Background())
 		}},
@@ -204,8 +204,38 @@ func doctorChecks(app *App, connect connectFunc, listDaemons hostDaemonLister) [
 		doctor.BaseBootsCheck{VMM: vmm, Inspect: inspectBaseShape},
 		doctor.HostDaemonsCheck{List: listDaemons},
 		doctor.DuplicateDaemonsCheck{List: listDaemons},
-		doctor.KVMDeviceCheck{GOOS: runtime.GOOS, VMM: vmm},
+		doctor.KVMDeviceCheck{GOOS: sandboxHostOS, VMM: vmm},
+	})
+}
+
+// sandboxRows are the doctor rows that need a sandbox, each with its incident.
+var sandboxRows = map[string]string{
+	"guest/localhost":     "MGIT-159",
+	"base/currency":       "MGIT-174",
+	"base/release":        "MGIT-219",
+	"daemon/response-cap": "MGIT-160",
+	"guest/sync-verify":   "MGIT-192",
+	"guest/delivery":      "MGIT-164",
+	"daemon/loads":        "MGIT-206",
+	"daemon/vmm":          "MGIT-229",
+	"base/boots":          "MGIT-230.4",
+
+	"daemon/serving-version": "MGIT-221",
+}
+
+// onPlatform replaces the sandbox rows on a platform the sandbox refuses, so
+// doctor says what the sandbox commands say there. Refs: HSWE-17.58.2
+func onPlatform(goos string, checks []doctor.Check) []doctor.Check {
+	refusal := sandboxPlatformRefusal(goos)
+	if refusal == nil {
+		return checks
 	}
+	for i, c := range checks {
+		if incident, ok := sandboxRows[c.Name()]; ok {
+			checks[i] = doctor.PlatformUnavailableCheck{Row: c.Name(), Incident: incident, Refusal: refusal}
+		}
+	}
+	return checks
 }
 
 // probeGuestDelivery asks the daemon what the bound task's guest reads for

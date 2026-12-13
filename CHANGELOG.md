@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, `mgit doctor` reports its sandbox rows as not checked because the
+  sandbox is not available there, and no longer asks for `mgit-sandboxd`.
+
 ### Changed
 
 - Build and guest verification toolchains use Go 1.26.12, a security fix in
