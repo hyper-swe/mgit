@@ -59,7 +59,7 @@ func stripMarked(body, begin, end string) (out string, found bool) {
 			return body, found
 		}
 		before, after := body[:start], strings.TrimPrefix(body[start+stop+len(end):], "\n")
-		// one blank line between the neighbours, not two
+		// one blank line between the neighbors, not two
 		if strings.HasSuffix(before, "\n\n") {
 			after = strings.TrimPrefix(after, "\n")
 		}
