@@ -120,7 +120,7 @@ func setRepoGuestBase(cmd *cobra.Command, dir string, opts composeOptions) (ref,
 	// told them to run THIS command — is guidance that leads into a second
 	// wall. An existing key is reused, never rotated. Refs: MGIT-65, FR-17.38
 	priv, err := images.EnsureSigningKey(cmd.Context(), hostRoot,
-		printTrustRootAuditor{w: cmd.OutOrStdout()})
+		printTrustRootAuditor{w: composeProgress(cmd)})
 	if err != nil {
 		return "", "", fmt.Errorf("base set: %w", err)
 	}
@@ -420,9 +420,10 @@ func composeBaseFromImage(cmd *cobra.Command, refArg string, opts composeOptions
 		}, func() time.Time { return time.Now().UTC() })
 }
 
-// composeProgress is where a composition reports what it is doing. With --json,
-// stdout carries the one JSON document and nothing else, so progress, warnings
-// and the trust-root notice go to stderr. Refs: MGIT-350
+// composeProgress is where `base from` and `base set` report what they are
+// doing. With --json, stdout carries the one JSON document and nothing else, so
+// progress, warnings and the trust-root notice go to stderr.
+// Refs: MGIT-350, MGIT-352
 func composeProgress(cmd *cobra.Command) io.Writer {
 	// A command without the flag reports on stdout.
 	if asJSON, err := cmd.Flags().GetBool("json"); err == nil && asJSON {
