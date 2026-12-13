@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/model"
@@ -21,7 +22,10 @@ func (s *Store) CreateBranch(ctx context.Context, branch *model.Branch) error {
 			branch.Name, branch.TaskID.String(), branch.HeadCommit,
 			s.clock().UTC().Format(time.RFC3339))
 		if err != nil {
-			return fmt.Errorf("%w: %s", model.ErrBranchAlreadyExists, branch.Name)
+			if strings.Contains(err.Error(), "UNIQUE constraint failed: branches.name") {
+				return fmt.Errorf("%w: %s", model.ErrBranchAlreadyExists, branch.Name)
+			}
+			return fmt.Errorf("insert branch %s: %w", branch.Name, err)
 		}
 		return nil
 	})
