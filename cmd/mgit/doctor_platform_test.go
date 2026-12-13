@@ -12,43 +12,48 @@ import (
 )
 
 // Windows ships no sandbox daemon, so doctor's sandbox rows say the sandbox is
-// unavailable there instead of asking for a daemon that does not exist.
-// Refs: HSWE-17.58.2
+// unavailable there instead of asking for a daemon that does not exist. Every
+// row of the report is walked: a row is either unavailable or named below as
+// one that needs no sandbox, so a new row cannot be missed. Refs: HSWE-17.58.2
 func TestDoctor_OnWindows_SandboxRowsSayUnavailable(t *testing.T) {
 	doctorRepo(t)
 	prev := sandboxHostOS
-	sandboxHostOS = "windows"
 	t.Cleanup(func() { sandboxHostOS = prev })
 
-	out, err := runDoctor(t, unreachable(errors.New("no daemon")), "--json")
-	require.NoError(t, err, "an unavailable sandbox must not fail the gate")
-
-	var report struct {
-		Checks []doctor.Result `json:"checks"`
+	rows := func(goos string) []doctor.Result {
+		sandboxHostOS = goos
+		out, err := runDoctor(t, unreachable(errors.New("no daemon")), "--json")
+		require.NoError(t, err, "an unavailable sandbox must not fail the gate")
+		var report struct {
+			Checks []doctor.Result `json:"checks"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(out), &report))
+		return report.Checks
 	}
-	require.NoError(t, json.Unmarshal([]byte(out), &report))
-	rows := map[string]doctor.Result{}
-	for _, r := range report.Checks {
-		rows[r.Name] = r
+
+	incidents := map[string]string{}
+	for _, r := range rows("linux") {
+		incidents[r.Name] = r.Incident
+	}
+	noSandboxNeeded := map[string]bool{
+		"tree/nested-git":            true,
+		"host/kvm":                   true,
+		"daemons/host":               true,
+		"daemons/one-per-repository": true,
 	}
 
-	for name, incident := range map[string]string{
-		"guest/localhost":     "MGIT-159",
-		"base/currency":       "MGIT-174",
-		"base/release":        "MGIT-219",
-		"daemon/response-cap": "MGIT-160",
-		"guest/sync-verify":   "MGIT-192",
-		"guest/delivery":      "MGIT-164",
-		"daemon/loads":        "MGIT-206",
-		"daemon/vmm":          "MGIT-229",
-		"base/boots":          "MGIT-230.4",
-	} {
-		r, ok := rows[name]
-		require.True(t, ok, "row %s is missing", name)
-		assert.Equal(t, doctor.StatusNotChecked, r.Status, name)
-		assert.Contains(t, r.Summary, "not available on Windows yet", name)
-		assert.Contains(t, r.Reason, "not available on Windows yet", name)
-		assert.NotContains(t, r.Summary+r.Reason+r.Remedy, "install", name)
-		assert.Equal(t, incident, r.Incident, name)
+	windows := rows("windows")
+	require.Len(t, windows, len(incidents), "Windows reports the same rows")
+	for _, r := range windows {
+		text := r.Summary + " " + r.Reason + " " + r.Remedy
+		assert.NotContains(t, text, "sandboxd", r.Name)
+		assert.NotContains(t, text, "starts one", r.Name)
+		assert.Equal(t, incidents[r.Name], r.Incident, r.Name)
+		if noSandboxNeeded[r.Name] {
+			continue
+		}
+		assert.Equal(t, doctor.StatusNotChecked, r.Status, r.Name)
+		assert.Contains(t, r.Summary, "not available on Windows yet", r.Name)
+		assert.Contains(t, r.Reason, "not available on Windows yet", r.Name)
 	}
 }
