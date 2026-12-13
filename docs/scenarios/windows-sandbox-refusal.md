@@ -12,10 +12,13 @@
    containment status says the sandbox is unavailable on this platform; it does
    not tell the user to launch it there.
 4. Commands that connect to the sandbox daemon also report the unavailable
-   backend. Repository, image, base and daemon-management commands are not
-   covered by this refusal. Version control commands remain available.
+   backend. `mgit sandbox base from` reports it too, before it pulls an image
+   or writes a base cache. Other repository, image, base and daemon-management
+   commands are not covered by this refusal. Version control commands remain
+   available.
 5. Linux and macOS behavior is unchanged.
 
 Checked through the production command tree by
-`TestSandboxWindowsCommands_NoGuestBase`, with the host platform set to Windows
+`TestSandboxWindowsCommands_NoGuestBase` and
+`TestSandboxBaseFrom_OnWindows_RefusesBeforeAnyPullOrWrite`, with the host platform set to Windows
 in the test. This is not a test on a Windows host.
