@@ -49,11 +49,20 @@ func upsertMarkedFile(path, begin, end, section string) error {
 func stripMarked(body, begin, end string) (out string, found bool) {
 	for {
 		start := strings.Index(body, begin)
-		stop := strings.Index(body, end)
-		if start < 0 || stop <= start {
+		if start < 0 {
 			return body, found
 		}
-		before, after := body[:start], strings.TrimPrefix(body[stop+len(end):], "\n")
+		// the end marker is the one after this begin: a stray one earlier
+		// in the file must not hide the block
+		stop := strings.Index(body[start:], end)
+		if stop < 0 {
+			return body, found
+		}
+		before, after := body[:start], strings.TrimPrefix(body[start+stop+len(end):], "\n")
+		// one blank line between the neighbours, not two
+		if strings.HasSuffix(before, "\n\n") {
+			after = strings.TrimPrefix(after, "\n")
+		}
 		if after == "" && strings.HasSuffix(before, "\n\n") {
 			before = strings.TrimSuffix(before, "\n")
 		}
@@ -77,7 +86,7 @@ func stripMarkedFile(path, begin, end string) error {
 	if !found {
 		return nil
 	}
-	if strings.TrimSpace(out) == "" {
+	if info, lerr := os.Lstat(path); lerr == nil && info.Mode().IsRegular() && strings.TrimSpace(out) == "" {
 		if err := os.Remove(path); err != nil {
 			return fmt.Errorf("remove %s: %w", filepath.Base(path), err)
 		}
