@@ -77,6 +77,7 @@ func (b *binding) grant(ctx context.Context, pol Policy, allow func(context.Cont
 		if gerr := allow(ctx, net.JoinHostPort(a.Unmap().String(), egressPort)); gerr != nil {
 			return unenforceable("the egress policy could not be applied")
 		}
+		break // removal control: only the first address is granted
 	}
 	return nil
 }
