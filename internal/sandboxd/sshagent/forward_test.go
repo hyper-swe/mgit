@@ -158,3 +158,52 @@ func TestSignOnly_RefusesKeyBearingOps(t *testing.T) {
 func isBenignClose(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed)
 }
+
+// TestForwarder_Serve_GuestCloseIsACleanEnd proves that a guest closing the
+// connection between requests ends the session without an error: the protocol
+// has no goodbye message, so end of stream is how every session finishes. A
+// stream cut inside a request is still an error.
+func TestForwarder_Serve_GuestCloseIsACleanEnd(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		send    []byte // raw bytes the guest writes after its last request
+		wantErr error
+	}{
+		{name: "between requests"},
+		{name: "inside a length prefix", send: []byte{0, 0}, wantErr: io.ErrUnexpectedEOF},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			hostAgent, _, _ := newHostAgent(t)
+			fwd, err := NewForwarder(hostAgent)
+			require.NoError(t, err)
+			guestEnd, hostEnd := net.Pipe()
+			defer func() { _ = hostEnd.Close() }() // test cleanup
+			serveErr := make(chan error, 1)
+			go func() { serveErr <- fwd.Serve(hostEnd) }()
+
+			_, err = agent.NewClient(guestEnd).List()
+			require.NoError(t, err)
+			if len(tt.send) > 0 {
+				_, err = guestEnd.Write(tt.send)
+				require.NoError(t, err)
+			}
+			require.NoError(t, guestEnd.Close())
+
+			select {
+			case err := <-serveErr:
+				if tt.wantErr == nil {
+					assert.NoError(t, err)
+					return
+				}
+				assert.ErrorIs(t, err, tt.wantErr)
+			case <-time.After(2 * time.Second):
+				t.Fatal("forwarder did not stop after the guest closed the connection")
+			}
+		})
+	}
+}
