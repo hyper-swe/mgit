@@ -87,3 +87,21 @@ func TestSandboxBaseFrom_JSON_StdoutIsOneDocument(t *testing.T) {
 		})
 	}
 }
+
+// TestSandboxBaseSet_JSON_StdoutIsOneDocument pins the same for `base set`,
+// whose first run in a repository also creates the trust root. Refs: MGIT-352
+func TestSandboxBaseSet_JSON_StdoutIsOneDocument(t *testing.T) {
+	repo := newRepo(t)
+	tree := userspaceTree(t)
+	bins := fakeGuestBins(t)
+	t.Chdir(repo)
+
+	stdout, stderr, err := runCLISplit(t, "sandbox", "base", "set", tree,
+		"--guest-bin-dir", bins, "--json")
+	require.NoError(t, err, "stdout: %s\nstderr: %s", stdout, stderr)
+
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal([]byte(stdout), &doc), "stdout was %q", stdout)
+	assert.NotEmpty(t, doc["image_ref"])
+	assert.Contains(t, stderr, "trust root:")
+}
