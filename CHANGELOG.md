@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Creating a branch reports a database error as itself. Only a taken name
+  answers "branch already exists".
 - `mgit sandbox remove` now takes the generated sandbox block out of
   `AGENTS.md` and `CLAUDE.md`, so a later agent in the worktree is not told that
   its shell runs in a microVM that no longer exists.
