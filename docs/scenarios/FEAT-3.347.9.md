@@ -20,3 +20,8 @@ The guest, the tap, the host firewall rules, the egress stack, the run service a
 ## Where it runs
 
 The root-gated half of the Firecracker end-to-end job runs it, and the job fails unless the log shows it passed by name.
+
+## Receipts
+
+- Removal control (the binder grants only the first resolved address): end-to-end run 49179730584 failed. The second address was not reached and was never dialed.
+- The test as committed: end-to-end run 49179716096 passed it by name in the root-gated half.
