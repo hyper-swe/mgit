@@ -256,6 +256,11 @@ func sandboxBaseFromCmd() *cobra.Command {
 			"the base contains.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// First: the base is only usable by the sandbox, so where there is
+			// none, pull nothing and write nothing. Refs: FR-17.15
+			if err := sandboxPlatformRefusal(sandboxHostOS); err != nil {
+				return err
+			}
 			if _, err := ownerSetupHostRoot("base from"); err != nil {
 				return err
 			}

@@ -13,8 +13,9 @@ var sandboxHostOS = runtime.GOOS
 
 // sandboxPlatformRefusal returns the reason the sandbox cannot run on goos, or
 // nil when a backend exists for it. Daemon connections and sandbox launch
-// paths check this before resolving a guest base or contacting a daemon.
-// Repository, image and base management do not require a daemon connection.
+// paths check this before resolving a guest base or contacting a daemon, and
+// `sandbox base from` checks it before pulling an image. Other repository, image
+// and base management commands do not check it.
 // It never falls back to running task work on the host.
 // The error wraps ErrSandboxBackendUnavailable so callers classify it
 // like any other missing backend. Refs: FR-17.15, ADR-006
