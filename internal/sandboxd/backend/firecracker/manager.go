@@ -65,8 +65,8 @@ func NewManager(cfg Config) (*microvm.Manager, error) {
 	hv := cfg.Hypervisor
 	if hv == nil {
 		var err error
-		hv, err = newPlatformHypervisor(cfg.FirecrackerBin, cfg.ExtIface)
-		if err != nil {
+		hv, err = newPlatformHypervisor(cfg.FirecrackerBin, cfg.ExtIface) //nolint:staticcheck // SA4023: always true where this is a stub
+		if err != nil {                                                   //nolint:staticcheck // SA4023: always true where this is a stub
 			return nil, err
 		}
 	}

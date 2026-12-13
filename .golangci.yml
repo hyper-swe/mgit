@@ -100,17 +100,6 @@ linters:
         linters:
           - noctx
 
-      # SA4023 ("comparison is always true") at a call into a platform stub.
-      # On a platform without the backend the stub always returns an error,
-      # so the report is literally right for that build view and says nothing
-      # about the code. Whether the analyzer learns it depends on what its
-      # cache holds: one commit has passed and failed this job minutes apart.
-      # Scoped to the callers of such stubs; the check stays on elsewhere.
-      - path: (cmd/mgit-guest/main|internal/sandboxd/backend/(firecracker|hyperv|vzf)/manager|internal/sandboxd/sshagent/forward)\.go
-        linters:
-          - staticcheck
-        text: "SA4023"
-
     paths:
       - vendor
 
