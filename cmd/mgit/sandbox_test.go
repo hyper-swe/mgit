@@ -721,9 +721,7 @@ func TestSandboxRemove_TakesTheGeneratedBlocksWithIt(t *testing.T) {
 	_, err := runSandbox(okConnect(fc), "remove", "MGIT-1")
 	require.NoError(t, err)
 
-	got, err := os.ReadFile(agents)
-	require.NoError(t, err)
-	assert.Equal(t, mine, string(got), "only the generated block is taken out")
+	assert.Equal(t, mine, readWorktreeFile(t, agents), "only the generated block is taken out")
 	_, err = os.Stat(claude)
 	assert.True(t, os.IsNotExist(err), "a file that held only the block is removed")
 }
@@ -733,17 +731,21 @@ func TestSandboxRemove_TakesTheGeneratedBlocksWithIt(t *testing.T) {
 func TestSandboxRemove_FailureLeavesTheBlocks(t *testing.T) {
 	wt := t.TempDir()
 	require.NoError(t, agentadapter.UpsertAgentsMd(wt, agentadapter.SandboxEnv{WorktreePath: wt}))
-	before, err := os.ReadFile(filepath.Join(wt, agentadapter.AgentsMdFile))
-	require.NoError(t, err)
+	before := readWorktreeFile(t, filepath.Join(wt, agentadapter.AgentsMdFile))
 	fc := &fakeSandboxClient{
 		statusInfo: &model.SandboxInfo{ID: "01JSB", TaskID: "MGIT-1", WorktreePath: wt},
 	}
 	fc.removeErr = errors.New("the daemon refused")
 
-	_, err = runSandbox(okConnect(fc), "remove", "MGIT-1")
+	_, err := runSandbox(okConnect(fc), "remove", "MGIT-1")
 	require.Error(t, err)
 
-	after, err := os.ReadFile(filepath.Join(wt, agentadapter.AgentsMdFile))
+	assert.Equal(t, before, readWorktreeFile(t, filepath.Join(wt, agentadapter.AgentsMdFile)))
+}
+
+func readWorktreeFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // a file this test wrote
 	require.NoError(t, err)
-	assert.Equal(t, string(before), string(after))
+	return string(b)
 }
