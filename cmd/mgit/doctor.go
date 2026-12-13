@@ -166,6 +166,9 @@ func doctorChecks(app *App, connect connectFunc, listDaemons hostDaemonLister) [
 		doctor.NestedGitCheck{Scan: func() ([]string, error) {
 			return gitstore.NewWorktreeStore(app.Repo).RecordedNestedRepos(context.Background())
 		}},
+		doctor.SandboxBlockCheck{Stale: func(ctx context.Context) ([]string, error) {
+			return staleSandboxBlocks(ctx, app, connect)
+		}},
 		doctor.GuestLocalhostCheck{Probe: func(ctx context.Context) (string, error) {
 			task, err := binding.resolve(ctx)
 			if err != nil {
@@ -221,6 +224,8 @@ var sandboxRows = map[string]string{
 	"base/boots":          "MGIT-230.4",
 
 	"daemon/serving-version": "MGIT-221",
+
+	"worktree/sandbox-block": "HSWE-47.8",
 }
 
 // onPlatform replaces the sandbox rows on a platform the sandbox refuses, so

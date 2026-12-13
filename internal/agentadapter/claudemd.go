@@ -99,6 +99,24 @@ func RemoveSandboxBlocks(worktreePath string) error {
 	)
 }
 
+// SandboxBlockFiles returns the paths of the worktree's CLAUDE.md and
+// AGENTS.md that hold a generated sandbox block. A missing file holds none.
+// Refs: HSWE-47.8.1
+func SandboxBlockFiles(worktreePath string) ([]string, error) {
+	var files []string
+	for _, name := range []string{ClaudeMdFile, AgentsMdFile} {
+		path := worktreeFilePath(worktreePath, name)
+		found, err := hasMarkedBlock(path, claudeMdBeginMarker)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			files = append(files, path)
+		}
+	}
+	return files, nil
+}
+
 // RenderClaudeMdSection renders the marked CLAUDE.md knowledge section
 // describing the microVM environment, identical-path mount, network
 // posture, and the MGIT-EGRESS-DENIED remedy protocol. It reads no ambient
