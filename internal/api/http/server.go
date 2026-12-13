@@ -69,9 +69,17 @@ func NewServer(
 	auditPath := filepath.Join(repo.MgitDir(), "audit.log")
 	audit := service.NewAuditService(auditPath, clock)
 
+	// The per-file staging limit this repository configures, read as the MCP
+	// server reads it: an unreadable config keeps the built-in default, so the
+	// guard is present either way. Refs: MGIT-131, MGIT-177.2
+	commitSvc := service.NewCommitService(repo, cs, idx).WithAudit(audit)
+	if cfgSvc, err := service.NewConfigService(filepath.Join(repo.MgitDir(), "config.json")); err == nil {
+		commitSvc = commitSvc.WithStagedFileLimit(cfgSvc.GetAll().StagedFileLimitBytes())
+	}
+
 	s := &Server{
 		echo:     echo.New(),
-		commit:   service.NewCommitService(repo, cs, idx).WithAudit(audit),
+		commit:   commitSvc,
 		squash:   service.NewSquashService(repo, cs, idx).WithAudit(audit),
 		rollback: service.NewRollbackService(repo, cs, idx).WithAudit(audit),
 		branch:   service.NewBranchService(repo, bs, idx),
@@ -202,7 +210,8 @@ func (s *Server) createCommitHandler(c echo.Context) error {
 	}
 
 	commit, err := s.commit.CreateCommit(c.Request().Context(), req)
-	if errors.Is(err, model.ErrNothingToCommit) || errors.Is(err, model.ErrTaskMismatch) {
+	if errors.Is(err, model.ErrNothingToCommit) || errors.Is(err, model.ErrTaskMismatch) ||
+		errors.Is(err, model.ErrFileTooLarge) {
 		return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 	}
 	if err != nil {
