@@ -8,6 +8,7 @@
 package sshagent
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
@@ -35,14 +36,17 @@ func NewForwarder(host agent.Agent) (*Forwarder, error) {
 
 // Serve speaks the ssh-agent protocol to the guest over conn, answering only
 // signing-related requests against the host agent. It blocks until the guest
-// closes the connection (or the transport errors). The conn is the vsock
+// closes the connection, which returns nil, or the transport errors. The conn is the vsock
 // channel to one sandbox; key material never traverses it because the served
 // agent is signOnly, which refuses every key-bearing operation. Refs: SEC-01
 func (f *Forwarder) Serve(conn io.ReadWriter) error {
-	if err := agent.ServeAgent(&signOnly{host: f.host}, conn); err != nil {
-		return fmt.Errorf("ssh-agent forward: serve: %w", err)
+	// ServeAgent loops until the stream fails, so it never returns nil. The
+	// protocol has no goodbye message: end of stream is a finished session.
+	err := agent.ServeAgent(&signOnly{host: f.host}, conn)
+	if errors.Is(err, io.EOF) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("ssh-agent forward: serve: %w", err)
 }
 
 // signOnly is the agent view exposed to the guest. It permits exactly two
