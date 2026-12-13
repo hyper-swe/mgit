@@ -4,8 +4,6 @@ package firecracker
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,8 +11,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,7 +22,6 @@ import (
 	"github.com/hyper-swe/mgit/internal/model"
 	"github.com/hyper-swe/mgit/internal/reviewprep"
 	"github.com/hyper-swe/mgit/internal/sandboxd"
-	"github.com/hyper-swe/mgit/internal/sandboxd/attest"
 	"github.com/hyper-swe/mgit/internal/sandboxd/egress"
 	"github.com/hyper-swe/mgit/internal/sandboxd/reviewsvc"
 )
@@ -123,16 +118,7 @@ func TestE2E_ReviewRun_EgressReachesOnlyTheGrantedDestination(t *testing.T) {
 	mgr, ref, _ := e2eBootGuest(t, kernel, rootfs, binder, clock, logger)
 	ctx := context.Background()
 
-	probe, err := mgr.Launch(ctx, model.SandboxLaunchOptions{
-		TaskID: "REVIEW-DIGEST", WorktreePath: t.TempDir(), ImageRef: ref,
-		Network: model.NetworkPolicy{Mode: model.NetworkModeNone}, CPUs: 1, MemoryMB: 256, NoGuestRepo: true,
-	})
-	require.NoError(t, err)
-	sum, err := mgr.Exec(ctx, probe.ID, model.ExecRequest{Command: []string{"/bin/busybox", "sha256sum", "/bin/busybox"}, Timeout: 60 * time.Second})
-	require.NoError(t, err)
-	require.Zero(t, sum.ExitCode, string(sum.Stderr))
-	digest := strings.Fields(string(sum.Stdout))[0]
-	require.NoError(t, mgr.Remove(ctx, probe.ID, true))
+	digest := busyboxDigest(t, mgr, ref)
 
 	// The stack, hermetic: no name resolves, and every authorized flow is
 	// dialed to the local stand-in whatever its destination.
@@ -154,10 +140,8 @@ func TestE2E_ReviewRun_EgressReachesOnlyTheGrantedDestination(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	hostRoot := t.TempDir()
-	require.NoError(t, attest.GenerateKey(ctx, hostRoot, reviewKeyAudit{}))
-	svc, err := reviewsvc.New(hostRoot, clock)
-	require.NoError(t, err)
+	rig := newReviewRig(t, ref, digest, clock)
+	svc, install, prepare := rig.svc, rig.install, rig.prepare
 	granted := allowedTestIP.String() + ":443"
 	bind := &grantingBindings{entry: granted}
 	svc.WithRunner(reviewsvc.RunnerConfig{
@@ -165,43 +149,12 @@ func TestE2E_ReviewRun_EgressReachesOnlyTheGrantedDestination(t *testing.T) {
 		Egress: reviewEgressStack{EgressController: NewEgressController(runner), Runner: runner},
 	})
 
-	install := func(id, policy string, argv ...string) {
-		raw, _ := json.Marshal(reviewprep.Mapping{
-			Schema: reviewprep.MapSchema, ID: id, BindingSHA256: strings.Repeat("b", 64), ImageDigest: imageDigestOf(ref),
-			GuestEntrypoint: "/bin/busybox", EntrypointSHA256: digest, Argv: argv, EgressPolicyID: policy,
-		})
-		require.NoError(t, os.MkdirAll(filepath.Join(hostRoot, "review", "maps"), 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(hostRoot, "review", "maps", id+".json"), raw, 0o600))
-	}
-	prepare := func(id string) controlproto.ReviewRunArgs {
-		bundle := t.TempDir()
-		ev := []byte(`{"id":"` + id + `"}`)
-		require.NoError(t, os.WriteFile(filepath.Join(bundle, "evidence.json"), ev, 0o600))
-		h := sha256.Sum256(ev)
-		nonce := "nonce-" + id + "-0123456789abcdef"
-		raw, err := svc.PrepareReview(ctx, controlproto.ReviewPrepareArgs{
-			Profile: reviewprep.Profile, Image: ref, MappingID: id, BindingDigest: strings.Repeat("b", 64),
-			BundleDir: bundle, BundleDigest: hex.EncodeToString(h[:]), Nonce: nonce,
-		})
-		require.NoError(t, err)
-		var att reviewprep.Attestation
-		require.NoError(t, json.Unmarshal(raw, &att))
-		return controlproto.ReviewRunArgs{
-			Profile: reviewprep.Profile, Image: ref, MappingID: id, BindingDigest: strings.Repeat("b", 64),
-			BundleDigest: hex.EncodeToString(h[:]), Nonce: nonce, Lease: att.Lease, MaxSeconds: 120,
-		}
-	}
 	// The reviewer is one exec (the launcher refuses fork), so it fetches with
 	// busybox wget to stdout: no shell, no pipe, no file written.
-	fetchFrom := func(ip netip.Addr, port string) []string {
-		return []string{"wget", "-q", "-T", "8", "-O", "-", "http://" + ip.String() + ":" + port + "/"}
-	}
-	fetch := func(port string) []string { return fetchFrom(allowedTestIP, port) }
+	fetch := func(port string) []string { return reviewFetch(allowedTestIP, port) }
 	gone := func(id string) {
 		t.Helper()
-		assert.False(t, runner.Running(id), "the egress stack outlived the review guest %s", id)
-		_, err := os.Stat("/sys/class/net/" + egress.TapName(id))
-		assert.True(t, os.IsNotExist(err), "the review guest's tap %s outlived it", egress.TapName(id))
+		assertReviewStackGone(t, runner, id)
 	}
 
 	// 1. The granted destination is reached, with the destination's bytes.
@@ -235,7 +188,7 @@ func TestE2E_ReviewRun_EgressReachesOnlyTheGrantedDestination(t *testing.T) {
 	// the stand-in would answer it, so only the grant stands in the way.
 	offGrant := netip.MustParseAddr("140.82.112.4")
 	require.NotEqual(t, allowedTestIP, offGrant)
-	install("egress-other-address", "review-net", fetchFrom(offGrant, "443")...)
+	install("egress-other-address", "review-net", reviewFetch(offGrant, "443")...)
 	raw, err = svc.RunReview(ctx, prepare("egress-other-address"))
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(raw, &res))
