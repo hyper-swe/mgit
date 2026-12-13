@@ -198,9 +198,31 @@ func printCadence(w io.Writer, ev *model.CadenceEvidence) {
 		_, _ = fmt.Fprintf(w, " (%s)", ev.Reason)
 	}
 	_, _ = fmt.Fprintf(w, "\n  %s\n", ev.Summary)
+	if advice := cadenceAdvice(ev.Reason); advice != "" {
+		_, _ = fmt.Fprintf(w, "  to measure %s\n", advice)
+	}
 	if m := ev.Measure; m != nil {
 		_, _ = fmt.Fprintf(w, "  measured %s to %s, from the worktree created at %s [%s]\n",
 			m.FirstCommitAt, m.LastCommitAt, m.RunStartAt, m.Denominator)
+	}
+	_, _ = fmt.Fprintln(w, "  verdicts and reasons: mgit log --help")
+}
+
+// cadenceAdvice completes "to measure ..." for a refusal reason, and is empty
+// for a measured verdict. It is footer text only: the summary also travels in
+// --json and is left as it was. Refs: MGIT-110.1
+func cadenceAdvice(reason string) string {
+	switch reason {
+	case model.CadenceReasonNoDenominator:
+		return "the next run: start it with `mgit work`, which registers a worktree."
+	case model.CadenceReasonCommitsPrecedeWorktree:
+		return "the next run: register its worktree with `mgit work` before its first commit."
+	case model.CadenceReasonRunTooLong:
+		return "the next run: give it its own task and start it with `mgit work`."
+	case model.CadenceReasonRunTooShort:
+		return "a run: it has to be one that lasts at least " + model.CadenceMinRun.String() + "."
+	default:
+		return ""
 	}
 }
 
