@@ -77,7 +77,7 @@ func stripMarkedFile(path, begin, end string) error {
 	if !found {
 		return nil
 	}
-	if info, lerr := os.Lstat(path); lerr == nil && info.Mode().IsRegular() && strings.TrimSpace(out) == "" {
+	if strings.TrimSpace(out) == "" {
 		if err := os.Remove(path); err != nil {
 			return fmt.Errorf("remove %s: %w", filepath.Base(path), err)
 		}
