@@ -5,8 +5,10 @@
    not available on Windows yet", and says why. No row asks for
    `mgit-sandboxd`, which the Windows archive does not ship.
 3. The rows are `guest/localhost`, `guest/sync-verify`, `guest/delivery`,
-   `base/currency`, `base/release`, `base/boots`, `daemon/loads`, `daemon/vmm`
-   and `daemon/response-cap`.
+   `base/currency`, `base/release`, `base/boots`, `daemon/loads`, `daemon/vmm`,
+   `daemon/response-cap` and `daemon/serving-version`. `host/kvm` reads "not
+   needed" and the two `daemons/` rows read the host's daemon records, as on
+   other platforms.
 4. An unavailable sandbox does not change the exit code. The other rows run as
    before, and Linux and macOS behavior is unchanged.
 

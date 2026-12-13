@@ -204,7 +204,7 @@ func doctorChecks(app *App, connect connectFunc, listDaemons hostDaemonLister) [
 		doctor.BaseBootsCheck{VMM: vmm, Inspect: inspectBaseShape},
 		doctor.HostDaemonsCheck{List: listDaemons},
 		doctor.DuplicateDaemonsCheck{List: listDaemons},
-		doctor.KVMDeviceCheck{GOOS: runtime.GOOS, VMM: vmm},
+		doctor.KVMDeviceCheck{GOOS: sandboxHostOS, VMM: vmm},
 	})
 }
 
@@ -219,6 +219,8 @@ var sandboxRows = map[string]string{
 	"daemon/loads":        "MGIT-206",
 	"daemon/vmm":          "MGIT-229",
 	"base/boots":          "MGIT-230.4",
+
+	"daemon/serving-version": "MGIT-221",
 }
 
 // onPlatform replaces the sandbox rows on a platform the sandbox refuses, so
