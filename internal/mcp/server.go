@@ -98,11 +98,16 @@ func NewServer(
 	// The worktree tools delegate to the SAME service the CLI uses, wired with
 	// the ADR-008 auto-housekeeping (WithSync) so an MCP-created worktree pins
 	// its fork-base and carries the local foundation identically to `mgit
-	// worktree add`. The server runs at the repo root (boundTask empty), and it
-	// already holds the process lock, so these operations do not contend.
+	// worktree add`. A server opened on a linked worktree is bound to its task
+	// and never resyncs (MGIT-177.1). The server already holds the process
+	// lock, so these operations do not contend.
 	// EnsureSynced degrades to a no-op when there is no readable project git
 	// (ADR-008 §6), so this is safe with or without a live `.git`. Refs: MGIT-45, FR-16, ADR-008
-	sync := service.NewSyncService(repo, ws, cs, "", clock)
+	bound, err := repo.BoundTask()
+	if err != nil {
+		bound = repo.Root() // an unreadable binding must not allow a resync
+	}
+	sync := service.NewSyncService(repo, ws, cs, bound, clock)
 	worktreeSvc := service.NewWorktreeService(idx, branchSvc, ws, clock).
 		WithSync(sync, repo, cs)
 
@@ -219,7 +224,8 @@ func (s *Server) registerTools() {
 		mcp.WithDescription("Create a task-tagged micro-commit. Stages every working-tree "+
 			"change by default (this surface exposes no separate staging tool); a commit "+
 			"that would record nothing is refused unless allow_empty is set."),
-		mcp.WithString("task_id", mcp.Required(), mcp.Description("Task ID")),
+		mcp.WithString("task_id", mcp.Description(
+			"Task ID (required, except in a task-bound worktree, which supplies its own)")),
 		mcp.WithString("message", mcp.Description("Commit message")),
 		mcp.WithString("agent_id", mcp.Description("Agent ID")),
 		mcp.WithBoolean("stage_all", mcp.Description(
@@ -367,8 +373,11 @@ func (s *Server) commitTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	taskID, _ := req.GetArguments()["task_id"].(string)
 	message, _ := req.GetArguments()["message"].(string)
 	agentID, _ := req.GetArguments()["agent_id"].(string)
-	if err := validateTaskID(taskID); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+	// Empty is left to the service: a bound worktree supplies its own task.
+	if taskID != "" {
+		if err := validateTaskID(taskID); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
 	}
 	if err := validateText("message", message); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil

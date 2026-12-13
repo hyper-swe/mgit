@@ -91,6 +91,11 @@ func (s *CommitService) WithAudit(a *AuditService) *CommitService {
 // that was never captured hands an agent the success signal for a lost
 // checkpoint. Refs: FR-2, FR-3, ADR-002, MGIT-77
 func (s *CommitService) CreateCommit(ctx context.Context, req CreateCommitRequest) (*model.Commit, error) {
+	var err error
+	if req.TaskID, err = taskForWrite(s.repo, req.TaskID); err != nil {
+		return nil, fmt.Errorf("create commit: %w", err)
+	}
+
 	// Validate task ID
 	taskID, err := model.ParseTaskID(req.TaskID)
 	if err != nil {
