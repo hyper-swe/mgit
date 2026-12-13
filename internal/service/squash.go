@@ -76,6 +76,12 @@ func (s *SquashService) WithAudit(a *AuditService) *SquashService {
 // exportable deliverable (consumable via GitFormatPatch / `git am`). The
 // squash is indexed and audited like any commit. Refs: FR-7, FR-12, MGIT-22
 func (s *SquashService) SquashTask(ctx context.Context, req SquashRequest) (*model.Commit, error) {
+	// A squash writes the named task's branch, so a bound worktree may squash
+	// its own task only. PreviewGitPatch writes nothing and stays open.
+	// Refs: MGIT-177.4
+	if _, err := taskForWrite(s.repo, req.TaskID); err != nil {
+		return nil, fmt.Errorf("squash task: %w", err)
+	}
 	plan, err := s.planSquash(ctx, req)
 	if err != nil {
 		return nil, err
