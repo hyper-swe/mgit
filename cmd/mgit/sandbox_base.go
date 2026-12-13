@@ -307,7 +307,7 @@ func composeRefOrRelease(cmd *cobra.Command, args []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w; give an image reference to compose from", err)
 	}
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Composing the base this release was smoke-tested with: %s\n", rec.Ref())
+	_, _ = fmt.Fprintf(composeProgress(cmd), "Composing the base this release was smoke-tested with: %s\n", rec.Ref())
 	return rec.Ref(), nil
 }
 
@@ -420,6 +420,17 @@ func composeBaseFromImage(cmd *cobra.Command, refArg string, opts composeOptions
 		}, func() time.Time { return time.Now().UTC() })
 }
 
+// composeProgress is where a composition reports what it is doing. With --json,
+// stdout carries the one JSON document and nothing else, so progress, warnings
+// and the trust-root notice go to stderr. Refs: MGIT-350
+func composeProgress(cmd *cobra.Command) io.Writer {
+	// A command without the flag reports on stdout.
+	if asJSON, err := cmd.Flags().GetBool("json"); err == nil && asJSON {
+		return cmd.ErrOrStderr()
+	}
+	return cmd.OutOrStdout()
+}
+
 // composeEnv is everything a composition needs before it touches a registry:
 // where to register, where to stage, what to sign with, and where to report.
 type composeEnv struct {
@@ -436,7 +447,7 @@ func openComposeEnv(cmd *cobra.Command) (composeEnv, error) {
 	if err != nil {
 		return composeEnv{}, err
 	}
-	out := cmd.OutOrStdout()
+	out := composeProgress(cmd)
 	cache, err := openBaseCache()
 	if err != nil {
 		return composeEnv{}, err
