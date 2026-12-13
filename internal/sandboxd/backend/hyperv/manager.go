@@ -55,8 +55,8 @@ func NewManager(cfg Config) (*microvm.Manager, error) {
 	host := cfg.Hypervisor
 	if host == nil {
 		var err error
-		host, err = newPlatformHost()
-		if err != nil {
+		host, err = newPlatformHost() //nolint:staticcheck // SA4023: always true where this is a stub
+		if err != nil {               //nolint:staticcheck // SA4023: always true where this is a stub
 			return nil, err
 		}
 	}

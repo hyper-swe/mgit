@@ -61,7 +61,7 @@ func run(args []string, logSink io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := serveGuest(ctx, supervisor, uint32(*port), uint32(*landPort), uint32(*notifyPort), logger); err != nil {
+	if err := serveGuest(ctx, supervisor, uint32(*port), uint32(*landPort), uint32(*notifyPort), logger); err != nil { //nolint:staticcheck // SA4023: always true where this is a stub
 		logger.Error("mgit-guest exited with error", "error", err.Error())
 		return 1
 	}

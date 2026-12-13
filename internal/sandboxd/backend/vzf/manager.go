@@ -75,8 +75,8 @@ func NewManagerWithLand(cfg Config) (*microvm.Manager, microvm.GuestDialer, erro
 	hv := cfg.Hypervisor
 	if hv == nil {
 		var err error
-		hv, err = newPlatformHypervisor(reg)
-		if err != nil {
+		hv, err = newPlatformHypervisor(reg) //nolint:staticcheck // SA4023: always true where this is a stub
+		if err != nil {                      //nolint:staticcheck // SA4023: always true where this is a stub
 			return nil, nil, err
 		}
 	}
