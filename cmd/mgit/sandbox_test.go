@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hyper-swe/mgit/internal/agentadapter"
 	"github.com/hyper-swe/mgit/internal/controlproto"
 	"github.com/hyper-swe/mgit/internal/model"
 	"github.com/hyper-swe/mgit/internal/sandboxd"
@@ -30,6 +31,7 @@ type fakeSandboxClient struct {
 	execReq      model.ExecRequest
 	removedTID   string
 	removeForce  bool
+	removeErr    error // fails Remove alone, leaving Status answerable
 
 	listResult []model.SandboxInfo
 	statusInfo *model.SandboxInfo
@@ -138,6 +140,9 @@ func (f *fakeSandboxClient) Status(_ context.Context, taskID string) (*model.San
 }
 func (f *fakeSandboxClient) Remove(_ context.Context, taskID string, force bool) error {
 	f.removedTID, f.removeForce = taskID, force
+	if f.removeErr != nil {
+		return f.removeErr
+	}
 	return f.opErr
 }
 func (f *fakeSandboxClient) Shell(_ context.Context, taskID string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
@@ -697,4 +702,50 @@ func TestSandboxLaunch_MalformedTaskID_NamesTheGrammarBeforeDialing(t *testing.T
 	assert.Contains(t, err.Error(), `"T99"`)
 	assert.Contains(t, err.Error(), "must match", "the accepted grammar is named")
 	assert.Nil(t, fc.launched, "nothing is sent for an id the model would refuse")
+}
+
+// TestSandboxRemove_TakesTheGeneratedBlocksWithIt: after a sandbox is gone,
+// no generated block may still tell an agent its shell is routed into a
+// microVM. The user's own text stays byte for byte, and a file that held
+// nothing but the block goes with it. Refs: HSWE-47.8
+func TestSandboxRemove_TakesTheGeneratedBlocksWithIt(t *testing.T) {
+	wt := t.TempDir()
+	const mine = "# Project directives\n\nKeep this line.\n"
+	agents := filepath.Join(wt, agentadapter.AgentsMdFile)
+	claude := filepath.Join(wt, agentadapter.ClaudeMdFile)
+	require.NoError(t, os.WriteFile(agents, []byte(mine), 0o600))
+	require.NoError(t, agentadapter.UpsertAgentsMd(wt, agentadapter.SandboxEnv{WorktreePath: wt}))
+	require.NoError(t, agentadapter.UpsertClaudeMd(wt, agentadapter.SandboxEnv{WorktreePath: wt}))
+	fc := &fakeSandboxClient{statusInfo: &model.SandboxInfo{ID: "01JSB", TaskID: "MGIT-1", WorktreePath: wt}}
+
+	_, err := runSandbox(okConnect(fc), "remove", "MGIT-1")
+	require.NoError(t, err)
+
+	assert.Equal(t, mine, readWorktreeFile(t, agents), "only the generated block is taken out")
+	_, err = os.Stat(claude)
+	assert.True(t, os.IsNotExist(err), "a file that held only the block is removed")
+}
+
+// TestSandboxRemove_FailureLeavesTheBlocks: a sandbox that was not removed
+// is still there, so its block stays. Refs: HSWE-47.8
+func TestSandboxRemove_FailureLeavesTheBlocks(t *testing.T) {
+	wt := t.TempDir()
+	require.NoError(t, agentadapter.UpsertAgentsMd(wt, agentadapter.SandboxEnv{WorktreePath: wt}))
+	before := readWorktreeFile(t, filepath.Join(wt, agentadapter.AgentsMdFile))
+	fc := &fakeSandboxClient{
+		statusInfo: &model.SandboxInfo{ID: "01JSB", TaskID: "MGIT-1", WorktreePath: wt},
+	}
+	fc.removeErr = errors.New("the daemon refused")
+
+	_, err := runSandbox(okConnect(fc), "remove", "MGIT-1")
+	require.Error(t, err)
+
+	assert.Equal(t, before, readWorktreeFile(t, filepath.Join(wt, agentadapter.AgentsMdFile)))
+}
+
+func readWorktreeFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // a file this test wrote
+	require.NoError(t, err)
+	return string(b)
 }

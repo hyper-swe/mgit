@@ -459,6 +459,7 @@ func sandboxRemoveCmd(connect connectFunc) *cobra.Command {
 				return explainNotFound(cmd.Context(), cl, err)
 			}
 			clearSandboxOwner(cmd.ErrOrStderr(), info, args[0])
+			removeSandboxBlocks(cmd.ErrOrStderr(), info)
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Removed sandbox for task %s\n", args[0])
 			return nil
 		},
