@@ -106,7 +106,7 @@ func SandboxBlockFiles(worktreePath string) ([]string, error) {
 	var files []string
 	for _, name := range []string{ClaudeMdFile, AgentsMdFile} {
 		path := worktreeFilePath(worktreePath, name)
-		found, err := hasMarkedBlock(path, claudeMdBeginMarker, claudeMdEndMarker)
+		found, err := hasMarkedBlock(path, claudeMdBeginMarker)
 		if err != nil {
 			return nil, err
 		}

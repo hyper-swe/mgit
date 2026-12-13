@@ -8,7 +8,8 @@ import (
 // SandboxBlockCheck reports a generated sandbox block left in a worktree that
 // no sandbox is bound to. The block in AGENTS.md or CLAUDE.md tells an agent
 // that its shell runs in a microVM; with no sandbox there, its commands run on
-// the host instead. Refs: HSWE-47.8.1
+// the host instead. The row differs rather than fails, so a leftover block does
+// not change the exit code of a script that runs doctor. Refs: HSWE-47.8.1
 type SandboxBlockCheck struct {
 	// Stale returns the files that hold such a block.
 	Stale func(ctx context.Context) ([]string, error)

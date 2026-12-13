@@ -43,9 +43,10 @@ func upsertMarkedFile(path, begin, end, section string) error {
 	return nil
 }
 
-// hasMarkedBlock reports whether the file at path holds a marked block. A
+// hasMarkedBlock reports whether the file at path holds a block's begin
+// marker, with or without its end: a reader takes the text either way. A
 // missing file holds none. Refs: HSWE-47.8.1
-func hasMarkedBlock(path, begin, end string) (bool, error) {
+func hasMarkedBlock(path, begin string) (bool, error) {
 	body, err := os.ReadFile(path) //nolint:gosec // worktree-owned generated file
 	if os.IsNotExist(err) {
 		return false, nil
@@ -53,8 +54,7 @@ func hasMarkedBlock(path, begin, end string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
-	_, found := stripMarked(string(body), begin, end)
-	return found, nil
+	return strings.Contains(string(body), begin), nil
 }
 
 // stripMarked returns body without any block between the begin and end

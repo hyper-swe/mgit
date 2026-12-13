@@ -14,10 +14,10 @@ run on the host while the file says otherwise.
    daemon is asked. With a block and no daemon answer, the row reads not
    checked.
 
-The check covers the repository root and the worktrees mgit records. A
-directory given to `mgit sandbox launch --worktree` that is neither is not
-scanned.
+The check reads the repository root and the worktrees mgit records. A block
+with a begin marker and no end marker counts as a block.
 
 Before the change the row did not exist:
 `TestDoctor_SandboxBlockWithoutASandbox` failed in the test job of run
-49120184511 at `0f0ea37d`, and checks all four cases after it.
+49120184511 at `0f0ea37d`. The begin-marker-only case failed by itself in run
+49124169307 at `91e81141`.
