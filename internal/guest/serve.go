@@ -5,11 +5,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/hyper-swe/mgit/internal/buildinfo"
 	"github.com/hyper-swe/mgit/internal/execwire"
 )
+
+// execKillGrace is how long a canceled exec's process group has to exit
+// after SIGTERM before the whole group gets SIGKILL. Refs: HSWE-17.7.3.2
+const execKillGrace = 2 * time.Second
+
+// execPipeBound is how long after a cancel the supervisor still waits on the
+// exec's output pipes before closing them. It is longer than execKillGrace, so
+// the group's SIGKILL comes first. Refs: HSWE-17.7.3.2.1
+const execPipeBound = execKillGrace + time.Second
 
 // Serve handles one exec connection: decode the request, stream the
 // child's stdout/stderr as frames, and send a terminal result frame
@@ -26,7 +38,31 @@ func (s *Supervisor) Serve(ctx context.Context, conn io.ReadWriter) error {
 	stdout := &frameWriter{mu: &mu, w: conn, kind: execwire.FrameStdout}
 	stderr := &frameWriter{mu: &mu, w: conn, kind: execwire.FrameStderr}
 
-	outcome, execErr := s.Execute(ctx, req, stdout, stderr)
+	// The protocol sends nothing after the request frame (stdin rides inside
+	// it), so any read result on the connection (EOF, error or data) means
+	// the host is gone: cancel the exec, which stops the child's whole
+	// process group. Only a real connection is watched; a plain reader
+	// that is already drained would read EOF at once. Refs: HSWE-17.7.3.2
+	execCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var hostGone atomic.Bool
+	if nc, ok := conn.(net.Conn); ok {
+		go func() {
+			var b [1]byte
+			_, _ = nc.Read(b[:])
+			hostGone.Store(true)
+			cancel()
+		}()
+	}
+
+	outcome, execErr := s.Execute(execCtx, req, stdout, stderr)
+	if hostGone.Load() {
+		if s.Logger != nil {
+			s.Logger.Warn("guest exec aborted: host closed the connection", "event", "exec_aborted",
+				"reason", "host_eof", "grace_ms", execKillGrace.Milliseconds(), "group_killed", true)
+		}
+		return execErr // the connection is gone: no result frame to send
+	}
 	if s.Logger != nil {
 		s.Logger.Info("guest exec served", "event", "exec",
 			"exit_code", outcome.ExitCode,
