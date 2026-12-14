@@ -41,6 +41,9 @@ type TaskCommitInsert struct {
 	// Origin is host-established, never decoded from guest or bundle metadata.
 	Origin           string
 	GuestContentHash string
+	// HashedDiffs is model.Commit.HashedFileDiffs at the time of hashing; nil
+	// means they are not known, as for an imported record.
+	HashedDiffs []byte
 }
 
 // insertTaskCommitTx inserts one task_commits row within an existing
@@ -49,15 +52,21 @@ type TaskCommitInsert struct {
 // Shared by the single and batch appenders. Refs: FR-12, FR-17.18
 func insertTaskCommitTx(ctx context.Context, tx *sql.Tx, in TaskCommitInsert, now string) error {
 	const insertSQL = `INSERT INTO task_commits
-		(task_id, commit_hash, content_hash, content_hash_version, agent_id, position, created_at, sandbox_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		(task_id, commit_hash, content_hash, content_hash_version, agent_id, position, created_at, sandbox_id,
+		 hashed_diffs, has_hashed_diffs)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	var sandboxID any // NULL when unsandboxed (queryable gap, F-02)
 	if in.SandboxID != "" {
 		sandboxID = in.SandboxID
 	}
+	stored, err := packDiffs(in.HashedDiffs)
+	if err != nil {
+		return fmt.Errorf("insert task_commit %s: %w", in.CommitHash, err)
+	}
 	result, err := tx.ExecContext(ctx, insertSQL,
-		in.TaskID, in.CommitHash, in.ContentHash, in.ContentHashVersion, in.AgentID, in.Position, now, sandboxID)
+		in.TaskID, in.CommitHash, in.ContentHash, in.ContentHashVersion, in.AgentID, in.Position, now, sandboxID,
+		stored, in.HashedDiffs != nil)
 	if err != nil {
 		return fmt.Errorf("insert task_commit %s: %w", in.CommitHash, err)
 	}

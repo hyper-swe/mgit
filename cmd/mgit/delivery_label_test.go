@@ -165,7 +165,8 @@ func TestDeliveryLabel_VerifyCountsRowsNotDelivered(t *testing.T) {
 	// verify prints through the command's writer, which comes back second
 	_, out, err := runCLICap(t, "verify", "--task-id", "LBL-3")
 	require.NoError(t, err)
-	assert.Contains(t, out, "Task LBL-3: all commits verified")
+	// the appended row carries no diffs, so it is not recomputed (MGIT-11.12.8)
+	assert.Contains(t, out, "Task LBL-3: 0 verified, 1 not checked (diffs not stored)")
 	assert.Contains(t, out, "1 of 1 ledger rows are not delivered")
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.txt"), []byte("two\n"), 0o600))

@@ -46,7 +46,7 @@ func (cs *CommitStore) CreateCommitFromDiffsJournaled(ctx context.Context, c *mo
 			CommitHash:  c.CommitID,
 			ContentHash: c.ContentHash, ContentHashVersion: c.ContentHashVersion,
 			Index: entry,
-			Diffs: diffs,
+			Diffs: diffs, HashedDiffs: c.HashedFileDiffs(),
 		})
 	})
 	if err != nil {

@@ -149,6 +149,7 @@ func (s *CommitService) CreateCommit(ctx context.Context, req CreateCommitReques
 	err = s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
 		TaskID: req.TaskID, CommitHash: hash, AgentID: req.AgentID, Position: position, Origin: index.OriginHost,
 		ContentHash: commit.ContentHash, ContentHashVersion: commit.ContentHashVersion,
+		HashedDiffs: commit.HashedFileDiffs(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("index commit: %w", err)

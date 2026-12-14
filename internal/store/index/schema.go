@@ -13,7 +13,9 @@ package index
 // registration survives the daemon process that created it.
 // Version 5: append-only host content origin and delivery records (MGIT-323).
 // Version 6: additive task_commits.content_hash_version (MGIT-11.12.5).
-const schemaVersion = 6
+// Version 7: the hashed diffs of each new row, and no updates to task_commits
+// (MGIT-11.12.8).
+const schemaVersion = 7
 
 // createTablesSQL defines all tables for the mgit index database.
 // task_commits is APPEND-ONLY: no UPDATE, no DELETE. Ever.
@@ -38,6 +40,8 @@ CREATE TABLE IF NOT EXISTS task_commits (
     position INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     sandbox_id TEXT,  -- nullable: NULL = unsandboxed, a permanently visible gap (FR-17.6, F-02)
+    hashed_diffs BLOB, -- gzip of the diffs content_hash covered (ADR-002)
+    has_hashed_diffs INTEGER NOT NULL DEFAULT 0, -- 0 = written before they were stored
     UNIQUE(task_id, commit_hash)
 );
 
@@ -201,4 +205,6 @@ CREATE INDEX IF NOT EXISTS idx_sandbox_egress_task_id ON sandbox_egress_log(task
 const postMigrationIndexSQL = `
 -- Index for sandbox provenance queries (FR-17.18)
 CREATE INDEX IF NOT EXISTS idx_task_commits_sandbox_id ON task_commits(sandbox_id);
+CREATE TRIGGER IF NOT EXISTS task_commits_no_update BEFORE UPDATE ON task_commits
+BEGIN SELECT RAISE(ABORT, 'task_commits is append-only'); END;
 `

@@ -29,7 +29,25 @@ const contentHashTimeFormat = "2006-01-02T15:04:05Z"
 // commit creation (store/git) and sandbox land re-verification (FR-17.5,
 // FR-17.24). Refs: ADR-002, FR-3.1, FR-17.24, NFR-5, MGIT-11.12.5
 func (c *Commit) ComputeContentHash() string {
+	return c.ContentHashWith(c.HashedFileDiffs())
+}
+
+// HashedFileDiffs returns the exact bytes content_hash covers for FileDiffs.
+// They are stored with the ledger row so verify can recompute. Refs: MGIT-11.12.8
+func (c *Commit) HashedFileDiffs() []byte {
 	diffsJSON, _ := json.Marshal(c.FileDiffs) //nolint:errcheck // marshal of known type
+	return diffsJSON
+}
+
+// KnownContentHashVersion reports whether this build has the formula.
+func KnownContentHashVersion(v int) bool {
+	return v == ContentHashLegacy || v == ContentHashV2
+}
+
+// ContentHashWith is ComputeContentHash over stored diff bytes. The bytes are
+// used as they are: decoding and encoding them again need not give them back.
+// Refs: ADR-002, MGIT-11.12.8
+func (c *Commit) ContentHashWith(diffsJSON []byte) string {
 	fields := [][]byte{
 		[]byte(c.Message),
 		diffsJSON,

@@ -220,6 +220,14 @@ func (s *Store) migrate() error {
 	if err := s.ensureColumn(ctx, "task_commits", "content_hash_version", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	// MGIT-11.12.8: the diffs content_hash covered. The flag tells a row that
+	// should have them from one written before they were stored.
+	if err := s.ensureColumn(ctx, "task_commits", "hashed_diffs", "BLOB"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "task_commits", "has_hashed_diffs", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	// ADR-008 (MGIT-35): pin each task's fork-base in the worktree registry.
 	if err := s.ensureColumn(ctx, "worktrees", "fork_base", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
@@ -252,11 +260,27 @@ func (s *Store) migrate() error {
 // ensureColumn adds a column to an existing table if absent. Purely
 // additive: never rewrites rows, so append-only laws are preserved.
 func (s *Store) ensureColumn(ctx context.Context, table, column, colType string) error {
+	found, err := s.hasColumn(ctx, table, column)
+	if err != nil || found {
+		return err
+	}
+	if _, err := s.writeDB.ExecContext(ctx,
+		"ALTER TABLE "+table+" ADD COLUMN "+column+" "+colType); err != nil {
+		// Another opener may have added it between the look and the ALTER.
+		if added, lookErr := s.hasColumn(ctx, table, column); lookErr == nil && added {
+			return nil
+		}
+		return fmt.Errorf("add column %s.%s: %w", table, column, err)
+	}
+	return nil
+}
+
+func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, error) {
 	// PRAGMA table_info cannot be parameterized; table/column names here
 	// are compile-time constants from this package, never user input.
 	rows, err := s.readDB.QueryContext(ctx, "PRAGMA table_info("+table+")")
 	if err != nil {
-		return fmt.Errorf("table info %s: %w", table, err)
+		return false, fmt.Errorf("table info %s: %w", table, err)
 	}
 	defer rows.Close() //nolint:errcheck // non-critical
 
@@ -265,21 +289,16 @@ func (s *Store) ensureColumn(ctx context.Context, table, column, colType string)
 		var name, declType string
 		var dflt any
 		if err := rows.Scan(&cid, &name, &declType, &notNull, &dflt, &pk); err != nil {
-			return fmt.Errorf("scan table info: %w", err)
+			return false, fmt.Errorf("scan table info: %w", err)
 		}
 		if name == column {
-			return nil
+			return true, nil
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("table info rows: %w", err)
+		return false, fmt.Errorf("table info rows: %w", err)
 	}
-
-	if _, err := s.writeDB.ExecContext(ctx,
-		"ALTER TABLE "+table+" ADD COLUMN "+column+" "+colType); err != nil {
-		return fmt.Errorf("add column %s.%s: %w", table, column, err)
-	}
-	return nil
+	return false, nil
 }
 
 // SchemaVersion returns the current schema version.

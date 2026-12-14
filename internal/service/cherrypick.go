@@ -101,6 +101,7 @@ func (s *CommitService) CherryPick(ctx context.Context, req CherryPickRequest) (
 	err = s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
 		TaskID: pickTask, CommitHash: hash, AgentID: pick.AgentID, Position: len(existing), Origin: index.OriginHost,
 		ContentHash: pick.ContentHash, ContentHashVersion: pick.ContentHashVersion,
+		HashedDiffs: pick.HashedFileDiffs(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("cherry-pick: index commit: %w", err)

@@ -86,6 +86,7 @@ func indexIfMissing(ctx context.Context, idx *index.Store, j gitstore.ApplyJourn
 	if err := idx.AppendTaskCommit(ctx, index.TaskCommitInsert{
 		TaskID: j.Index.TaskID, CommitHash: j.CommitHash, AgentID: j.Index.AgentID, Position: len(records), Origin: index.OriginHost,
 		ContentHash: j.ContentHash, ContentHashVersion: j.ContentHashVersion,
+		HashedDiffs: j.HashedDiffs,
 	}); err != nil {
 		return fmt.Errorf("apply recovery: index commit: %w", err)
 	}
