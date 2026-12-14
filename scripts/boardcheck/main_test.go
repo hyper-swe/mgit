@@ -183,8 +183,8 @@ func TestBoardcheck_EveryVerdictHasABoundedStatusLine(t *testing.T) {
 func TestParseStaysOpen_KeepsTheReasonAfterTheEmDash(t *testing.T) {
 	ack := parseStaysOpen("MGIT-208 — closes on the publish and smoke receipts")
 	assert.Equal(t, map[string]string{"MGIT-208": "closes on the publish and smoke receipts"}, ack)
-	ack = parseStaysOpen("MGIT-164 - root cause unreproduced, MGIT-9 — ninety")
-	assert.Equal(t, map[string]string{"MGIT-164": "root cause unreproduced", "MGIT-9": "ninety"}, ack, "a hyphen works too; commas separate tickets")
+	ack = parseStaysOpen("MGIT-164 - root cause, still unreproduced\x1eMGIT-9 — ninety")
+	assert.Equal(t, map[string]string{"MGIT-164": "root cause, still unreproduced", "MGIT-9": "ninety"}, ack, "a hyphen works too; a comma is part of the reason")
 }
 
 // An acknowledgement is visible exactly when it is written: a Stays-Open

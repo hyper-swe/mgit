@@ -47,7 +47,7 @@ jobs:
           from="$since^"; git rev-parse --verify -q "$from" >/dev/null || from=""
           set +e
           out=$(git log --no-merges \
-            --format='%h%x09%s%x09%(trailers:key=Refs,valueonly,separator=%x2C)%x09%(trailers:key=Stays-Open,valueonly,separator=%x2C)' \
+            --format='%h%x09%s%x09%(trailers:key=Refs,valueonly,separator=%x2C)%x09%(trailers:key=Stays-Open,valueonly,separator=%x1E)' \
             ${from:+"$from..HEAD"} ${from:-HEAD} | /tmp/boardcheck -board .mtix/tasks.json 2>&1); code=$?
           set -e
           printf '%s\n' "$out"

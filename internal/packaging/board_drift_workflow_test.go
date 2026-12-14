@@ -34,7 +34,8 @@ func TestBoardDrift_IsWiredToPushesOnMain(t *testing.T) {
 		"$from..HEAD",
 		"--no-merges",
 		"%(trailers:key=Refs,valueonly,separator=%x2C)",
-		"%(trailers:key=Stays-Open,valueonly,separator=%x2C)",
+		// a reason is free text and may hold commas (MGIT-265)
+		"%(trailers:key=Stays-Open,valueonly,separator=%x1E)",
 		"-f context=board-drift",
 		"grep '^status: '",
 		"\n          exit 0",
