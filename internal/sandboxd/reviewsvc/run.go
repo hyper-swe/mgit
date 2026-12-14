@@ -131,7 +131,7 @@ func (s *Service) RunReview(ctx context.Context, a controlproto.ReviewRunArgs) (
 		eg = rn.Egress
 	}
 	g, err := reviewguest.Provision(ctx, rn.Manager, reviewguest.Spec{
-		Backend: rn.Backend, LeaseDelivery: rn.LeaseDelivery, Lease: lease, TaskID: "REVIEW-" + a.Lease[:16],
+		Backend: rn.Backend, LeaseDelivery: rn.LeaseDelivery, Lease: lease, TaskID: model.ReviewTaskPrefix + a.Lease[:16],
 		UID: rn.ReviewerUID, GID: rn.ReviewerGID, Egress: eg,
 	})
 	if err != nil {
