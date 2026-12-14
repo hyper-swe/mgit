@@ -98,6 +98,7 @@ func (cs *CommitStore) createCommit(c *model.Commit, buildTree func() (plumbing.
 	sha1Hex := commitHash.String()
 	c.CommitID = sha1Hex
 	// Compute SHA-256 content hash (mgit integrity per ADR-002).
+	c.ContentHashVersion = model.ContentHashV2
 	c.ContentHash = c.ComputeContentHash()
 
 	// Advance the current branch ref to the new commit with a compare-and-set

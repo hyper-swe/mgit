@@ -12,7 +12,8 @@ package index
 // Version 4: MGIT-102 — the `sandboxes` durable registry, so a sandbox
 // registration survives the daemon process that created it.
 // Version 5: append-only host content origin and delivery records (MGIT-323).
-const schemaVersion = 5
+// Version 6: additive task_commits.content_hash_version (MGIT-11.12.5).
+const schemaVersion = 6
 
 // createTablesSQL defines all tables for the mgit index database.
 // task_commits is APPEND-ONLY: no UPDATE, no DELETE. Ever.
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS task_commits (
     task_id TEXT NOT NULL,
     commit_hash TEXT NOT NULL,
     content_hash TEXT NOT NULL DEFAULT '',
+    content_hash_version INTEGER NOT NULL DEFAULT 0, -- formula behind content_hash; 0 = legacy (ADR-002)
     agent_id TEXT NOT NULL DEFAULT '',
     position INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,

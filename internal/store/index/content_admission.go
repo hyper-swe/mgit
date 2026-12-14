@@ -34,7 +34,7 @@ type ContentRecord struct {
 }
 
 const contentSnapshotSQL = `SELECT t.id, t.task_id, t.commit_hash, t.content_hash,
- t.agent_id, t.position, t.created_at, t.sandbox_id,
+ t.content_hash_version, t.agent_id, t.position, t.created_at, t.sandbox_id,
  COALESCE(a.origin, ''), COALESCE(a.state, ''), COALESCE(a.guest_content_hash, '')
  FROM task_commits t LEFT JOIN content_admissions a
  ON a.id = (SELECT MAX(last.id) FROM content_admissions last
@@ -51,7 +51,7 @@ func readContentSnapshot(ctx context.Context, tx *sql.Tx, where string, arg stri
 	for rows.Next() {
 		var r ContentRecord
 		var sandbox sql.NullString
-		if err := rows.Scan(&r.ID, &r.TaskID, &r.CommitHash, &r.ContentHash, &r.AgentID, &r.Position, &r.CreatedAt, &sandbox, &r.Origin, &r.State, &r.GuestContentHash); err != nil {
+		if err := rows.Scan(&r.ID, &r.TaskID, &r.CommitHash, &r.ContentHash, &r.ContentHashVersion, &r.AgentID, &r.Position, &r.CreatedAt, &sandbox, &r.Origin, &r.State, &r.GuestContentHash); err != nil {
 			return nil, err
 		}
 		if sandbox.Valid {

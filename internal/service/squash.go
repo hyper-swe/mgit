@@ -135,7 +135,10 @@ func (s *SquashService) SquashTask(ctx context.Context, req SquashRequest) (*mod
 		return nil, fmt.Errorf("squash ledger position: %w", err)
 	}
 	position := len(raw)
-	err = s.indexStore.AddCommitToTask(ctx, req.TaskID, hash, squashCommit.ContentHash, "mgit-squash", position)
+	err = s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
+		TaskID: req.TaskID, CommitHash: hash, AgentID: "mgit-squash", Position: position, Origin: index.OriginHost,
+		ContentHash: squashCommit.ContentHash, ContentHashVersion: squashCommit.ContentHashVersion,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("squash task %s: index squash commit: %w", req.TaskID, err)
 	}

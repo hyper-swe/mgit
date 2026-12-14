@@ -292,7 +292,10 @@ func (s *RollbackService) refuseDirty(taskID string, inverseDiffs []model.FileDi
 // recordRollback indexes the written revert at the ledger position, clears
 // the crash journal and records the audit entry. Refs: FR-6, FR-12, MGIT-20
 func (s *RollbackService) recordRollback(ctx context.Context, taskID, hash string, position int, plan *rollbackPlan) error {
-	err := s.indexStore.AddCommitToTask(ctx, taskID, hash, plan.revert.ContentHash, rollbackAgentID, position)
+	err := s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
+		TaskID: taskID, CommitHash: hash, AgentID: rollbackAgentID, Position: position, Origin: index.OriginHost,
+		ContentHash: plan.revert.ContentHash, ContentHashVersion: plan.revert.ContentHashVersion,
+	})
 	if err != nil {
 		return fmt.Errorf("rollback task %s: index revert commit: %w", taskID, err)
 	}

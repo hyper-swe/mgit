@@ -75,6 +75,12 @@ func VerifyBinding(objectData []byte, c *model.Commit) error {
 		return fmt.Errorf("%w: commit metadata does not match the object bytes: %s",
 			model.ErrLandVerificationFailed, mismatch)
 	}
+	// A new landing is always hashed with the current formula: accepting an
+	// older one here would drop the fields it does not cover.
+	if c.ContentHashVersion != model.ContentHashV2 {
+		return fmt.Errorf("%w: content_hash formula %d is not the current one",
+			model.ErrLandVerificationFailed, c.ContentHashVersion)
+	}
 	if c.ComputeContentHash() != c.ContentHash {
 		return fmt.Errorf("%w: recomputed content_hash does not match claimed",
 			model.ErrLandVerificationFailed)

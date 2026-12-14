@@ -85,10 +85,12 @@ func (l *Lander) Land(ctx context.Context, taskID string, pool []Object, commits
 			TaskID:      taskID,
 			CommitHash:  c.Commit.CommitID,
 			ContentHash: c.Commit.ContentHash,
-			AgentID:     c.Commit.AgentID,
-			Position:    c.Position,
-			SandboxID:   sandboxID,
-			Origin:      index.OriginLand,
+			// The formula travels with the hash it produced (MGIT-11.12.5).
+			ContentHashVersion: c.Commit.ContentHashVersion,
+			AgentID:            c.Commit.AgentID,
+			Position:           c.Position,
+			SandboxID:          sandboxID,
+			Origin:             index.OriginLand,
 		})
 	}
 	if err := l.appender.AppendTaskCommits(ctx, rows); err != nil {

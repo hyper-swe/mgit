@@ -215,6 +215,11 @@ func (s *Store) migrate() error {
 	if err := s.ensureColumn(ctx, "task_commits", "sandbox_id", "TEXT"); err != nil {
 		return err
 	}
+	// MGIT-11.12.5: rows written before this column hold the legacy formula,
+	// which the default records without rewriting them. Refs: ADR-002
+	if err := s.ensureColumn(ctx, "task_commits", "content_hash_version", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	// ADR-008 (MGIT-35): pin each task's fork-base in the worktree registry.
 	if err := s.ensureColumn(ctx, "worktrees", "fork_base", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err

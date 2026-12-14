@@ -172,6 +172,7 @@ func (cs *CommitStore) CreateSquashCommit(_ context.Context, p SquashCommitParam
 		return "", fmt.Errorf("squash: create commit: %w", err)
 	}
 	c.CommitID = commitHash.String()
+	c.ContentHashVersion = model.ContentHashV2
 	c.ContentHash = c.ComputeContentHash()
 	c.Branch = p.Branch
 

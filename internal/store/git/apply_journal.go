@@ -33,11 +33,13 @@ type ApplyIndexEntry struct {
 // process opened at the SAME root (a linked worktree's journal is recovered
 // by that worktree's next open, never by the parent's). Refs: MGIT-54
 type ApplyJournal struct {
-	Root        string           `json:"root"`
-	CommitHash  string           `json:"commit_hash"`
-	ContentHash string           `json:"content_hash"`
-	Index       ApplyIndexEntry  `json:"index"`
-	Diffs       []model.FileDiff `json:"diffs"`
+	Root        string `json:"root"`
+	CommitHash  string `json:"commit_hash"`
+	ContentHash string `json:"content_hash"`
+	// ContentHashVersion is absent in a journal written before versions existed.
+	ContentHashVersion int              `json:"content_hash_version,omitempty"`
+	Index              ApplyIndexEntry  `json:"index"`
+	Diffs              []model.FileDiff `json:"diffs"`
 }
 
 // applyJournalPath returns the journal's location inside the shared store.

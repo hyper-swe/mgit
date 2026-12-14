@@ -7,6 +7,7 @@ import (
 
 	"github.com/hyper-swe/mgit/internal/model"
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
+	"github.com/hyper-swe/mgit/internal/store/index"
 )
 
 // CherryPickRequest holds parameters for applying one commit's changes onto
@@ -97,7 +98,10 @@ func (s *CommitService) CherryPick(ctx context.Context, req CherryPickRequest) (
 	if err != nil {
 		return nil, fmt.Errorf("cherry-pick: get existing commits: %w", err)
 	}
-	err = s.indexStore.AddCommitToTask(ctx, pickTask, hash, pick.ContentHash, pick.AgentID, len(existing))
+	err = s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
+		TaskID: pickTask, CommitHash: hash, AgentID: pick.AgentID, Position: len(existing), Origin: index.OriginHost,
+		ContentHash: pick.ContentHash, ContentHashVersion: pick.ContentHashVersion,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("cherry-pick: index commit: %w", err)
 	}
