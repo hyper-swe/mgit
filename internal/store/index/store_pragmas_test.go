@@ -160,6 +160,17 @@ func TestNew_ConcurrentOpensOfSameIndex_AllSucceed(t *testing.T) {
 			_ = stores[i].Close()
 		}
 	}
+
+	// Concurrent openers must publish a single complete migration, not
+	// multiple version records or a database missing either source column.
+	db, err := sql.Open(driverName, dbPath)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	var versions, columns int
+	require.NoError(t, db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM schema_version WHERE version=?", schemaVersion).Scan(&versions))
+	require.Equal(t, 1, versions)
+	require.NoError(t, db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM pragma_table_info('worktrees') WHERE name IN ('source_git_commit','source_git_tree')").Scan(&columns))
+	require.Equal(t, 2, columns)
 }
 
 // TestNew_Pragmas_AreInForceOnBothPools reads the pragmas back rather than
@@ -429,4 +440,69 @@ func TestApplyPragma_NonBusyError_IsReturnedNotRetried(t *testing.T) {
 	err = applyPragma(ctx, conn, walPragma)
 	require.ErrorIs(t, err, boom)
 	assert.Less(t, time.Since(start), time.Second, "a non-busy error must not be retried")
+}
+
+// migrationProbeConnector interposes on the first schema statement, before it
+// performs any I/O. All SQL, including BEGIN and the migration itself, still
+// executes on the real SQLite driver.
+type migrationProbeConnector struct {
+	driver.Connector
+	beforeSchema func()
+}
+
+func (c migrationProbeConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &migrationProbeConn{Conn: conn, beforeSchema: c.beforeSchema}, nil
+}
+
+type migrationProbeConn struct {
+	driver.Conn
+	beforeSchema func()
+}
+
+func (c *migrationProbeConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
+	if q == createTablesSQL {
+		c.beforeSchema()
+	}
+	if exec, ok := c.Conn.(driver.ExecerContext); ok {
+		return exec.ExecContext(ctx, q, args)
+	}
+	return nil, driver.ErrSkip
+}
+
+func TestMigrationHoldsWriterBeforeSchemaInspection(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "index.db")
+	connector, err := newPragmaConnector(path)
+	require.NoError(t, err)
+	other := sql.OpenDB(connector)
+	t.Cleanup(func() { _ = other.Close() })
+	contender, err := other.Conn(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = contender.Close() })
+	_, err = contender.ExecContext(ctx, "PRAGMA busy_timeout=0")
+	require.NoError(t, err)
+	// Positive control: the same connection can take the lock when it is free.
+	_, err = contender.ExecContext(ctx, "BEGIN IMMEDIATE")
+	require.NoError(t, err)
+	_, err = contender.ExecContext(ctx, "ROLLBACK")
+	require.NoError(t, err)
+	var lockErr error
+	probes := 0
+	writer := sql.OpenDB(migrationProbeConnector{Connector: connector, beforeSchema: func() {
+		probes++
+		_, lockErr = contender.ExecContext(ctx, "BEGIN IMMEDIATE")
+		if lockErr == nil {
+			_, rollbackErr := contender.ExecContext(ctx, "ROLLBACK")
+			require.NoError(t, rollbackErr)
+		}
+	}})
+	t.Cleanup(func() { _ = writer.Close() })
+	store := Store{writeDB: writer, clock: fixedClock()}
+	require.NoError(t, store.migrate())
+	require.Equal(t, 1, probes)
+	require.True(t, isBusy(lockErr), "second writer must see SQLITE_BUSY before the first schema statement; got %v", lockErr)
 }

@@ -12,7 +12,8 @@ package index
 // Version 4: MGIT-102 — the `sandboxes` durable registry, so a sandbox
 // registration survives the daemon process that created it.
 // Version 5: append-only host content origin and delivery records (MGIT-323).
-const schemaVersion = 5
+// Version 6: durable exact-worktree reservations and source provenance.
+const schemaVersion = 6
 
 // createTablesSQL defines all tables for the mgit index database.
 // task_commits is APPEND-ONLY: no UPDATE, no DELETE. Ever.
@@ -107,6 +108,28 @@ CREATE TABLE IF NOT EXISTS worktrees (
     UNIQUE(branch_name),
     UNIQUE(task_id)
 );
+
+CREATE TABLE IF NOT EXISTS worktree_reservations (
+    operation_id TEXT NOT NULL PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    task_id TEXT NOT NULL UNIQUE,
+    branch_name TEXT NOT NULL UNIQUE,
+    source_git_commit TEXT NOT NULL,
+    source_git_tree TEXT NOT NULL,
+    fork_base TEXT NOT NULL DEFAULT '',
+    stage_path TEXT NOT NULL DEFAULT '',
+    publication_identity TEXT NOT NULL DEFAULT '',
+    manifest TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TRIGGER IF NOT EXISTS reservation_excludes_active BEFORE INSERT ON worktree_reservations
+WHEN EXISTS (SELECT 1 FROM worktrees WHERE path=NEW.path OR task_id=NEW.task_id OR branch_name=NEW.branch_name)
+BEGIN SELECT RAISE(ABORT, 'worktree already active'); END;
+
+CREATE TRIGGER IF NOT EXISTS active_excludes_reservation BEFORE INSERT ON worktrees
+WHEN EXISTS (SELECT 1 FROM worktree_reservations WHERE path=NEW.path OR task_id=NEW.task_id OR branch_name=NEW.branch_name)
+BEGIN SELECT RAISE(ABORT, 'worktree publication pending'); END;
+
 
 -- Sandbox lifecycle audit (APPEND-ONLY, event-sourced per F-01:
 -- state is derived from the latest event; no ended_at column exists

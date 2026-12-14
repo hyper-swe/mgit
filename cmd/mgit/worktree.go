@@ -24,14 +24,19 @@ func worktreeCmd() *cobra.Command {
 
 	// mgit worktree add
 	var wtTaskID, wtAgentID, wtBranch string
-	var wtIncludeUncommitted bool
+	var wtIncludeUncommitted, wtJSON bool
+	var wtCommit string
 	addCmd := &cobra.Command{
 		Use:   "add [path]",
 		Short: "Add a linked worktree bound to a task",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if wtTaskID == "" {
 				return fmt.Errorf("--task-id is required")
+			}
+			exact := cmd.Flags().Changed("git-commit")
+			if exact && (wtCommit == "" || cmd.Flags().Changed("include-uncommitted") || cmd.Flags().Changed("branch")) {
+				return fmt.Errorf("--git-commit requires a full commit ID without --branch or --include-uncommitted")
 			}
 			app, err := openAppFromCwd()
 			if err != nil {
@@ -47,12 +52,24 @@ func worktreeCmd() *cobra.Command {
 				WithSync(app.Sync, app.Repo, gitstore.NewCommitStore(app.Repo)).
 				WithLocker(app.DetachLock())
 
-			wt, err := wtSvc.Add(ctx, model.WorktreeAddOptions{
+			opts := model.WorktreeAddOptions{
 				Path: args[0], TaskID: wtTaskID, AgentID: wtAgentID, Branch: wtBranch,
 				IncludeUncommitted: wtIncludeUncommitted,
-			})
+			}
+			var wt *model.WorktreeInfo
+			if exact {
+				wt, err = wtSvc.AddExact(ctx, opts, wtCommit)
+			} else {
+				wt, err = wtSvc.Add(ctx, opts)
+			}
 			if err != nil {
 				return fmt.Errorf("worktree add: %w", err)
+			}
+			if wtJSON {
+				if !exact {
+					injectAgentAdapters(os.Stderr, wt.Path, false)
+				}
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(wt)
 			}
 			_, _ = fmt.Fprintf(os.Stdout, "Created worktree %s -> task %s (branch %s)\n", wt.Path, wt.TaskID, wt.Branch)
 			reportUncommitted(os.Stderr, wt)
@@ -60,10 +77,14 @@ func worktreeCmd() *cobra.Command {
 			// `worktree add` is plumbing (mirrors `git worktree add`) and launches
 			// no sandbox, so the honest-open posture applies: no fail-closed routing
 			// wiring is installed. Use `mgit work --sandbox` for containment. MGIT-47
-			injectAgentAdapters(os.Stderr, wt.Path, false)
+			if !exact {
+				injectAgentAdapters(os.Stderr, wt.Path, false)
+			}
 			return nil
 		},
 	}
+	addCmd.Flags().StringVar(&wtCommit, "git-commit", "", "Create a new task from this full local Git commit ID")
+	addCmd.Flags().BoolVar(&wtJSON, "json", false, "Print the worktree binding as JSON")
 	bindTaskIDFlag(addCmd, &wtTaskID, "Task ID to bind (required)")
 	addCmd.Flags().StringVar(&wtAgentID, "agent-id", "", "Agent ID")
 	addCmd.Flags().StringVar(&wtBranch, "branch", "", "An existing branch to bind, or task/<task-id> (the default; the only branch mgit creates)")

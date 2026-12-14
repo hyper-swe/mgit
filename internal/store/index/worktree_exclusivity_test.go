@@ -2,6 +2,8 @@ package index
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,4 +101,57 @@ func TestInsertWorktree_ConcurrentSameTask_ExactlyOneWinner(t *testing.T) {
 	all, err := store.ListWorktrees(ctx)
 	require.NoError(t, err)
 	assert.Len(t, all, 1, "the registry must hold exactly one worktree for the contested task")
+}
+
+// A pending publication is not a usable binding. Its ownership must, however,
+// survive closing the store and exclude every competing claim until recovery.
+func TestPendingWorktreeReservationSurvivesReopen(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "index.db")
+	first, err := New(dbPath, fixedClock())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = first.Close() })
+	reserved := model.WorktreeInfo{Path: "/work/a", TaskID: "A", Branch: "task/A"}
+	insertPending := func(s *Store, id string, w model.WorktreeInfo) error {
+		return s.WriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO worktree_reservations
+    (operation_id,path,task_id,branch_name,source_git_commit,source_git_tree)
+    VALUES (?,?,?,?,?,?)`, id, w.Path, w.TaskID, w.Branch,
+				"1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222")
+			return err
+		})
+	}
+	require.NoError(t, insertPending(first, "owner", reserved), "record the first exact claim")
+	require.NoError(t, first.Close())
+	reopened, err := New(dbPath, fixedClock())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = reopened.Close() })
+	active, err := reopened.ListWorktrees(ctx)
+	require.NoError(t, err)
+	require.Empty(t, active, "a reservation must not appear as a usable worktree")
+	for _, tc := range []struct {
+		name string
+		w    model.WorktreeInfo
+	}{
+		{"path", model.WorktreeInfo{Path: reserved.Path, TaskID: "B", Branch: "task/B"}},
+		{"task", model.WorktreeInfo{Path: "/work/b", TaskID: reserved.TaskID, Branch: "task/B"}},
+		{"branch", model.WorktreeInfo{Path: "/work/b", TaskID: "B", Branch: reserved.Branch}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Error(t, insertPending(reopened, "challenger", tc.w), "competing exact claim")
+			require.Error(t, reopened.InsertWorktree(ctx, &tc.w), "competing ordinary claim")
+		})
+	}
+	// Prove that the refusal is selective, not an index that rejects all writes.
+	other := model.WorktreeInfo{Path: "/work/c", TaskID: "C", Branch: "task/C"}
+	require.NoError(t, reopened.InsertWorktree(ctx, &other))
+	require.Error(t, insertPending(reopened, "over-active", other), "exact claim over active binding")
+	require.NoError(t, reopened.ReadTx(ctx, func(tx *sql.Tx) error {
+		var id string
+		err := tx.QueryRowContext(ctx, `SELECT operation_id FROM worktree_reservations WHERE path=?`, reserved.Path).Scan(&id)
+		if err == nil {
+			require.Equal(t, "owner", id)
+		}
+		return err
+	}))
 }

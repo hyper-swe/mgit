@@ -84,7 +84,7 @@ func (s *Store) holderSuffix(ctx context.Context, column, value string) string {
 // Returns ErrWorktreeNotFound if not registered.
 // Refs: FR-16
 func (s *Store) GetWorktree(ctx context.Context, path string) (*model.WorktreeInfo, error) {
-	const querySQL = `SELECT path, branch_name, task_id, agent_id, created_at, fork_base
+	const querySQL = `SELECT path, branch_name, task_id, agent_id, created_at, fork_base, source_git_commit, source_git_tree
 		FROM worktrees WHERE path = ?`
 
 	var wt model.WorktreeInfo
@@ -92,7 +92,7 @@ func (s *Store) GetWorktree(ctx context.Context, path string) (*model.WorktreeIn
 
 	err := s.ReadTx(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, querySQL, path).Scan(
-			&wt.Path, &wt.Branch, &wt.TaskID, &wt.AgentID, &createdAt, &wt.ForkBase)
+			&wt.Path, &wt.Branch, &wt.TaskID, &wt.AgentID, &createdAt, &wt.ForkBase, &wt.SourceGitCommit, &wt.SourceGitTree)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", model.ErrWorktreeNotFound, path)
@@ -114,14 +114,14 @@ func (s *Store) GetWorktree(ctx context.Context, path string) (*model.WorktreeIn
 // committed directly on the host store without `mgit work`). It backs the
 // ADR-008 §4 pinned-fork-base assertion in squash/diff. Refs: MGIT-35, FR-16
 func (s *Store) GetWorktreeByTask(ctx context.Context, taskID string) (*model.WorktreeInfo, error) {
-	const querySQL = `SELECT path, branch_name, task_id, agent_id, created_at, fork_base
+	const querySQL = `SELECT path, branch_name, task_id, agent_id, created_at, fork_base, source_git_commit, source_git_tree
 		FROM worktrees WHERE task_id = ?`
 
 	var wt model.WorktreeInfo
 	var createdAt string
 	err := s.ReadTx(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, querySQL, taskID).Scan(
-			&wt.Path, &wt.Branch, &wt.TaskID, &wt.AgentID, &createdAt, &wt.ForkBase)
+			&wt.Path, &wt.Branch, &wt.TaskID, &wt.AgentID, &createdAt, &wt.ForkBase, &wt.SourceGitCommit, &wt.SourceGitTree)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: task %s", model.ErrWorktreeNotFound, taskID)
@@ -139,7 +139,7 @@ func (s *Store) GetWorktreeByTask(ctx context.Context, taskID string) (*model.Wo
 // ListWorktrees returns all registered worktrees.
 // Refs: FR-16
 func (s *Store) ListWorktrees(ctx context.Context) ([]model.WorktreeInfo, error) {
-	const querySQL = `SELECT path, branch_name, task_id, agent_id, created_at, fork_base FROM worktrees`
+	const querySQL = `SELECT path, branch_name, task_id, agent_id, created_at, fork_base, source_git_commit, source_git_tree FROM worktrees`
 
 	var worktrees []model.WorktreeInfo
 	err := s.ReadTx(ctx, func(tx *sql.Tx) error {
@@ -152,7 +152,7 @@ func (s *Store) ListWorktrees(ctx context.Context) ([]model.WorktreeInfo, error)
 		for rows.Next() {
 			var wt model.WorktreeInfo
 			var createdAt string
-			if err := rows.Scan(&wt.Path, &wt.Branch, &wt.TaskID, &wt.AgentID, &createdAt, &wt.ForkBase); err != nil {
+			if err := rows.Scan(&wt.Path, &wt.Branch, &wt.TaskID, &wt.AgentID, &createdAt, &wt.ForkBase, &wt.SourceGitCommit, &wt.SourceGitTree); err != nil {
 				return err
 			}
 			if t, parseErr := time.Parse(time.RFC3339, createdAt); parseErr == nil {
