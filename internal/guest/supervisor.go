@@ -171,7 +171,7 @@ func (s *Supervisor) Execute(ctx context.Context, req model.ExecRequest, stdout,
 
 	runErr := output.run(cmd)
 	if ctx.Err() != nil {
-		sweep() // cancelled: nothing of the group may outlive the exec
+		sweep() // canceled: nothing of the group may outlive the exec
 	}
 
 	outcome := Outcome{RanAs: &ran}

@@ -13,11 +13,11 @@ import (
 // execKillGrace, which also closes every pipe the group holds. A descendant
 // that left the group (setsid) is out of reach of both, so execPipeBound after
 // the cancel closeOutput ends the wait on its pipes. Nothing is bounded unless
-// the exec is cancelled: a command that exits while a background child still
+// the exec is canceled: a command that exits while a background child still
 // writes keeps streaming. It merges with any credential already set on
 // cmd.SysProcAttr. The returned sweep func stops the timers and SIGKILLs
 // whatever is left of the group; the caller runs it after the command has been
-// waited for when the exec was cancelled, so a descendant that outlived its
+// waited for when the exec was canceled, so a descendant that outlived its
 // leader does not survive. Refs: HSWE-17.7.3.2, HSWE-17.7.3.2.1
 func setProcessGroup(cmd *exec.Cmd, closeOutput func()) (sweep func()) {
 	if cmd.SysProcAttr == nil {

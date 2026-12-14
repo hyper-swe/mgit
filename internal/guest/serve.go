@@ -14,7 +14,7 @@ import (
 	"github.com/hyper-swe/mgit/internal/execwire"
 )
 
-// execKillGrace is how long a cancelled exec's process group has to exit
+// execKillGrace is how long a canceled exec's process group has to exit
 // after SIGTERM before the whole group gets SIGKILL. Refs: HSWE-17.7.3.2
 const execKillGrace = 2 * time.Second
 

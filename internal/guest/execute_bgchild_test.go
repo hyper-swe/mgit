@@ -9,11 +9,11 @@ import (
 )
 
 // TestExecute_LeaderExitsWhileBackgroundChildHoldsStdout pins the
-// behaviour of an exec that is NOT cancelled: when the leader exits while a
+// behavior of an exec that is NOT canceled: when the leader exits while a
 // background child still holds stdout, Execute keeps streaming until that
 // child closes the pipe and reports no error, exactly as it did before the
 // guest started watching for host EOF. A bounded pipe wait must apply only
-// to a cancelled exec. Refs: HSWE-17.7.3.2
+// to a canceled exec. Refs: HSWE-17.7.3.2
 func TestExecute_LeaderExitsWhileBackgroundChildHoldsStdout(t *testing.T) {
 	skipWithoutPOSIXShell(t)
 	sup := testSupervisor(t)

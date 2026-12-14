@@ -21,7 +21,7 @@ import (
 // host EOF a descendant that left the process group (setsid) while holding
 // stdout keeps the output pipe open, so Execute's Run never returns and Serve
 // hangs. The group kill cannot reach it, and a wait bound set on every exec is
-// not an option (it would cut off uncancelled execs; see
+// not an option (it would cut off uncanceled execs; see
 // TestExecute_LeaderExitsWhileBackgroundChildHoldsStdout). The fix needs owned
 // pipes or a wait that is bounded only after the cancel fired.
 func TestServe_HostEOFReturnsWithSetsidDescendantHoldingPipe(t *testing.T) {
