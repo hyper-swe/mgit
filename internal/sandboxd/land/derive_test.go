@@ -201,3 +201,22 @@ func TestCommitChain_DuplicateCommit_Rejected(t *testing.T) {
 	_, err := CommitChain(pool, func(string) bool { return false })
 	assert.ErrorIs(t, err, model.ErrLandVerificationFailed)
 }
+
+// A landed commit is hashed by the host with the current formula, and the
+// land boundary refuses a claim made with the legacy one.
+// Refs: ADR-002, FR-17.24, MGIT-11.12.5
+func TestDeriveLandedCommit_UsesCurrentHashFormula(t *testing.T) {
+	b := newBuilder(t)
+	when := time.Date(2026, 6, 21, 11, 0, 0, 0, time.UTC)
+	tree := b.writeTree()
+	commit := b.writeCommit("feat: versioned", "agent-7", tree, plumbing.ZeroHash, when)
+	pool := []Object{{Type: ObjTree, Data: b.raw(tree)}, {Type: ObjCommit, Data: b.raw(commit)}}
+
+	c, err := DeriveLandedCommit(b.raw(commit), pool, taskID(t, "MGIT-1"), nil)
+	require.NoError(t, err)
+	assert.Equal(t, model.ContentHashV2, c.ContentHashVersion)
+
+	c.ContentHashVersion = model.ContentHashLegacy
+	c.ContentHash = c.ComputeContentHash()
+	require.ErrorIs(t, VerifyBinding(b.raw(commit), c), model.ErrLandVerificationFailed)
+}

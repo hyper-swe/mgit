@@ -14,14 +14,16 @@ import (
 // SandboxID is nil for commits produced outside a sandbox — a
 // permanently visible provenance gap (FR-17.6, F-02). Refs: FR-4, FR-17.18
 type CommitRecord struct {
-	ID          int64   `json:"id"`
-	TaskID      string  `json:"task_id"`
-	CommitHash  string  `json:"commit_hash"`
-	ContentHash string  `json:"content_hash"`
-	AgentID     string  `json:"agent_id"`
-	Position    int     `json:"position"`
-	CreatedAt   string  `json:"created_at"`
-	SandboxID   *string `json:"sandbox_id,omitempty"`
+	ID          int64  `json:"id"`
+	TaskID      string `json:"task_id"`
+	CommitHash  string `json:"commit_hash"`
+	ContentHash string `json:"content_hash"`
+	// ContentHashVersion names the formula behind ContentHash; 0 means legacy.
+	ContentHashVersion int     `json:"content_hash_version,omitempty"`
+	AgentID            string  `json:"agent_id"`
+	Position           int     `json:"position"`
+	CreatedAt          string  `json:"created_at"`
+	SandboxID          *string `json:"sandbox_id,omitempty"`
 }
 
 // TaskCommitInsert holds one task_commits row to append. An empty
@@ -31,9 +33,11 @@ type TaskCommitInsert struct {
 	TaskID      string
 	CommitHash  string
 	ContentHash string
-	AgentID     string
-	Position    int
-	SandboxID   string // empty = unsandboxed (stored as NULL)
+	// ContentHashVersion names the formula behind ContentHash; 0 means legacy.
+	ContentHashVersion int
+	AgentID            string
+	Position           int
+	SandboxID          string // empty = unsandboxed (stored as NULL)
 	// Origin is host-established, never decoded from guest or bundle metadata.
 	Origin           string
 	GuestContentHash string

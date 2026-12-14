@@ -23,6 +23,15 @@ const (
 // shortIDLen is the length of the human-readable short commit ID.
 const shortIDLen = 8
 
+// Content hash formulas (ADR-002). A record stores which one produced its
+// content_hash so it is always recomputed with that formula.
+const (
+	// ContentHashLegacy is the first formula, and what a record with no stored version means.
+	ContentHashLegacy = 0
+	// ContentHashV2 length-prefixes each field and covers agent_id.
+	ContentHashV2 = 2
+)
+
 // Commit represents a task-tagged micro-commit.
 // Task ID is stored in the commit message and indexed in SQLite
 // for O(1) lookup by task. All commits are append-only.
@@ -32,6 +41,8 @@ type Commit struct {
 	// Identity
 	CommitID    string `json:"commit_id"`    // SHA-256 content-addressed unique ID
 	ContentHash string `json:"content_hash"` // SHA-256 integrity hash (authoritative per ADR-002)
+	// ContentHashVersion names the formula behind ContentHash; absent means legacy.
+	ContentHashVersion int `json:"content_hash_version,omitempty"`
 
 	// Lineage
 	ParentID string `json:"parent_id,omitempty"` // Parent commit SHA-256 (empty for first commit)
