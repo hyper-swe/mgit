@@ -31,6 +31,14 @@ func TestComputeContentHash_LegacyVersion_MatchesOriginalFormula(t *testing.T) {
 	assert.Equal(t, "96ff124945737cf28d912a177ce09dbc3ab7836a657c94a6bb5050ebd643dd00", c.ComputeContentHash())
 }
 
+// Version 2 is pinned the same way: the tag, then each field after its 8-byte
+// big-endian length, in this order. A change to the encoding changes every new
+// record's value, so it needs a new version. Refs: ADR-002, MGIT-11.12.9
+func TestComputeContentHash_V2_MatchesPinnedDigest(t *testing.T) {
+	c := hashedCommit(t, ContentHashV2)
+	assert.Equal(t, "7286984d0822929cc13c5763c7372896227e0243a3d4f45c999d558722ec701e", c.ComputeContentHash())
+}
+
 func TestComputeContentHash_V2_AgentIDChangesHash(t *testing.T) {
 	a, b := hashedCommit(t, ContentHashV2), hashedCommit(t, ContentHashV2)
 	b.AgentID = "agent-2"
