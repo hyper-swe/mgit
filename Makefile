@@ -274,7 +274,8 @@ verify-archive:
 
 ## linux-prebuilt: Download the sandbox daemons CI built for HEAD (the e2e
 # workflow's linux-sandboxd and darwin-sandboxd artifacts) into dist-prebuilt/,
-# so a local `make verify-archive` packs the same bytes CI built. Needs gh. It builds
+# so a local `make verify-archive` packs the same bytes CI built. CI keeps them one
+# day; for an older commit, re-run its e2e workflow first. Needs gh. It builds
 # nothing: the libkrun + kernel build belongs on CI or a Linux host.
 .PHONY: linux-prebuilt
 linux-prebuilt:
