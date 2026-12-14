@@ -123,6 +123,7 @@ func buildCommit(t *testing.T, task, msg, agent string) ([]byte, *model.Commit) 
 		AgentID:   agent,
 		TaskID:    tid,
 	}
+	c.ContentHashVersion = model.ContentHashV2
 	c.ContentHash = c.ComputeContentHash()
 	return data, c
 }

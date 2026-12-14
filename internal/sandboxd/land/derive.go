@@ -121,6 +121,7 @@ func DeriveLandedCommit(objData []byte, pool []Object, taskID model.TaskID, pare
 	}
 	c.TaskID = taskID
 	c.FileDiffs = diffFileSets(parentFiles, landedFiles)
+	c.ContentHashVersion = model.ContentHashV2
 	c.ContentHash = c.ComputeContentHash()
 	return c, nil
 }

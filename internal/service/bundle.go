@@ -190,7 +190,7 @@ func (s *BundleService) Import(ctx context.Context, data []byte, mode ImportMode
 			sandboxID = *r.SandboxID
 		}
 		err := s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
-			TaskID: r.TaskID, CommitHash: r.CommitHash, ContentHash: r.ContentHash,
+			TaskID: r.TaskID, CommitHash: r.CommitHash, ContentHash: r.ContentHash, ContentHashVersion: r.ContentHashVersion,
 			AgentID: r.AgentID, Position: r.Position, SandboxID: sandboxID,
 		})
 		if err != nil {

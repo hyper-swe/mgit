@@ -25,13 +25,32 @@ mgit adopts a **dual-hash model**:
 
 1. **Git object IDs (SHA-1)** are used for all go-git operations: object lookup, reference pointers, parent chain navigation, tree addressing. These are produced by go-git and cannot be changed without forking the library.
 
-2. **Content hash (SHA-256)** is a separate field in the mgit commit data model (FR-3.1). It is computed by mgit as: `SHA-256(commit_message + file_diffs_json + task_id + parent_content_hash + created_at)`. This hash is stored in the `task_commits` SQLite index alongside the git SHA-1 object ID.
+2. **Content hash (SHA-256)** is a separate field in the mgit commit data model (FR-3.1), stored in the `task_commits` SQLite index alongside the git SHA-1 object ID, together with the version of the formula that produced it (see "Content hash formulas").
 
-3. **Integrity verification** (`mgit verify`) checks both:
-   - SHA-1: recompute from git object content, compare to stored object ID
-   - SHA-256: recompute from mgit metadata, compare to stored content_hash
+3. **Integrity verification** recomputes both at the sandbox land boundary (FR-17.5):
+   - SHA-1: recompute from git object content, compare to the claimed object ID
+   - SHA-256: recompute from mgit metadata, compare to the claimed content_hash
+
+   `mgit verify` checks that commits exist and chain to their parents. It does not yet recompute the stored content_hash.
 
 4. **Audit trail references** use SHA-256 content_hash as the canonical identifier for regulatory compliance (DO-178C, IEC 62304). Git SHA-1 object IDs are treated as internal implementation details.
+
+## Content hash formulas
+
+Revised 2026-12-14 (MGIT-11.12.5). Every record names its formula in `content_hash_version`, and is recomputed with that formula only. No existing record is rewritten.
+
+| Version | Input to SHA-256 | Used for |
+|---|---|---|
+| 0 (no stored version) | `message`, `file_diffs` as JSON, `task_id`, parent commit SHA-1, `created_at`, concatenated | records written before this revision |
+| 2 | the tag `mgit.content_hash.v2`, then `message`, `file_diffs` as JSON, `task_id`, parent commit SHA-1, `created_at`, `agent_id`, each preceded by its length as 8 bytes, big-endian | every new record |
+
+`created_at` is UTC to the second. The parent is identified by its git commit ID, not by its content_hash.
+
+**Not covered by any version:** sub-second time, `session_id`, `commit_type` and `branch`. A stored git commit does not hold them, so a hash that included them could not be recomputed. Two records that differ only in those fields have the same content_hash.
+
+A new landing must use the current version. A version this build does not know never matches.
+
+An mgit release older than this revision can open the upgraded index, and the rows it writes are recorded as version 0. It cannot import a bundle that carries version 2 rows: the bundle checksum does not match.
 
 ## Rationale
 
@@ -90,13 +109,11 @@ func (s *GitStore) CreateCommit(ctx context.Context, ...) (*model.Commit, error)
     // go-git produces SHA-1 commit ID
     gitCommitHash, err := s.repo.CreateCommit(...)
 
-    // mgit computes SHA-256 content hash
-    contentHash := sha256.Sum256([]byte(message + fileDiffsJSON + taskID + parentContentHash + createdAt))
-
-    return &model.Commit{
-        CommitID:    gitCommitHash.String(),
-        ContentHash: hex.EncodeToString(contentHash[:]),
-    }, nil
+    // mgit computes SHA-256 content hash (internal/model/content_hash.go)
+    c.CommitID = gitCommitHash.String()
+    c.ContentHashVersion = model.ContentHashV2
+    c.ContentHash = c.ComputeContentHash()
+    return c, nil
 }
 ```
 

@@ -50,13 +50,15 @@ type Step struct {
 	Position    int    `json:"position"`
 	CommitID    string `json:"commit_id"`
 	ContentHash string `json:"content_hash"`
-	ParentID    string `json:"parent_id,omitempty"`
-	AgentID     string `json:"agent_id"`
-	CreatedAt   string `json:"created_at"`
-	SandboxID   string `json:"sandbox_id,omitempty"`
-	CommitType  string `json:"commit_type,omitempty"`
-	Message     string `json:"message,omitempty"`
-	Files       []File `json:"files"`
+	// ContentHashVersion names the formula behind ContentHash; absent means legacy.
+	ContentHashVersion int    `json:"content_hash_version,omitempty"`
+	ParentID           string `json:"parent_id,omitempty"`
+	AgentID            string `json:"agent_id"`
+	CreatedAt          string `json:"created_at"`
+	SandboxID          string `json:"sandbox_id,omitempty"`
+	CommitType         string `json:"commit_type,omitempty"`
+	Message            string `json:"message,omitempty"`
+	Files              []File `json:"files"`
 }
 
 // File is one path a step changed. Hashes are git blob ids; no contents.
@@ -81,12 +83,13 @@ type AuditRecord struct {
 // commit may be nil when only the index row is available.
 func FromRecord(rec index.CommitRecord, c *model.Commit) Step {
 	s := Step{
-		Position:    rec.Position,
-		CommitID:    rec.CommitHash,
-		ContentHash: rec.ContentHash,
-		AgentID:     rec.AgentID,
-		CreatedAt:   rec.CreatedAt,
-		Files:       []File{},
+		Position:           rec.Position,
+		CommitID:           rec.CommitHash,
+		ContentHash:        rec.ContentHash,
+		ContentHashVersion: rec.ContentHashVersion,
+		AgentID:            rec.AgentID,
+		CreatedAt:          rec.CreatedAt,
+		Files:              []File{},
 	}
 	if rec.SandboxID != nil {
 		s.SandboxID = *rec.SandboxID

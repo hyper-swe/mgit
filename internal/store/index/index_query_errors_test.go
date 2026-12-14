@@ -53,7 +53,7 @@ func TestStoreMethods_ReturnTheErrorWhenTheirTableIsGone(t *testing.T) {
 		{"DeleteBranch", "branches", func(ctx context.Context, s *Store) error { return s.DeleteBranch(ctx, "task/MGIT-9.7") }},
 		{"UpdateBranchHead", "branches", func(ctx context.Context, s *Store) error { return s.UpdateBranchHead(ctx, "task/MGIT-9.7", "h") }},
 		{"GetTaskCommits", "task_commits", func(ctx context.Context, s *Store) error { _, err := s.GetTaskCommits(ctx, "MGIT-9.7"); return err }},
-		{"GetCommitProvenance", "task_commits", func(ctx context.Context, s *Store) error { _, _, err := s.GetCommitProvenance(ctx, "h"); return err }},
+		{"GetCommitProvenance", "task_commits", func(ctx context.Context, s *Store) error { _, _, _, err := s.GetCommitProvenance(ctx, "h"); return err }},
 		{"GetLabeledTaskCommits", "content_admissions", func(ctx context.Context, s *Store) error {
 			_, err := s.GetLabeledTaskCommits(ctx, "MGIT-9.7")
 			return err

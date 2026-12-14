@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `content_hash` now covers `agent_id`, and each field is length-prefixed, so
+  two records that differ only in their agent no longer share a hash. Each
+  record stores which formula made its value (`content_hash_version`); existing
+  values are not rewritten. See ADR-002.
 - Creating a branch reports a database error as itself. Only a taken name
   answers "branch already exists".
 - `mgit sandbox remove` now takes the generated sandbox block out of

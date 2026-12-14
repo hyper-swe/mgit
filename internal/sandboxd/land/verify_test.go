@@ -55,6 +55,7 @@ func validLanded(t *testing.T) ([]byte, *model.Commit) {
 		TreeHash:  plumbing.ZeroHash.String(),
 		AgentID:   "agent-1",
 	}
+	c.ContentHashVersion = model.ContentHashV2
 	c.ContentHash = c.ComputeContentHash()
 	return objectData, c
 }

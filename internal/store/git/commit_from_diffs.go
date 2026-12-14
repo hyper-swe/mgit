@@ -44,9 +44,9 @@ func (cs *CommitStore) CreateCommitFromDiffsJournaled(ctx context.Context, c *mo
 		return cs.repo.WriteApplyJournal(ApplyJournal{
 			Root:        cs.repo.Root(),
 			CommitHash:  c.CommitID,
-			ContentHash: c.ContentHash,
-			Index:       entry,
-			Diffs:       diffs,
+			ContentHash: c.ContentHash, ContentHashVersion: c.ContentHashVersion,
+			Index: entry,
+			Diffs: diffs,
 		})
 	})
 	if err != nil {
@@ -109,6 +109,7 @@ func (cs *CommitStore) createFromDiffs(_ context.Context, c *model.Commit, diffs
 	}
 
 	c.CommitID = commitHash.String()
+	c.ContentHashVersion = model.ContentHashV2
 	c.ContentHash = c.ComputeContentHash()
 
 	// The commit object exists but is unreferenced: journal now, so a crash

@@ -49,15 +49,15 @@ type TaskCommitInsert struct {
 // Shared by the single and batch appenders. Refs: FR-12, FR-17.18
 func insertTaskCommitTx(ctx context.Context, tx *sql.Tx, in TaskCommitInsert, now string) error {
 	const insertSQL = `INSERT INTO task_commits
-		(task_id, commit_hash, content_hash, agent_id, position, created_at, sandbox_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+		(task_id, commit_hash, content_hash, content_hash_version, agent_id, position, created_at, sandbox_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 
 	var sandboxID any // NULL when unsandboxed (queryable gap, F-02)
 	if in.SandboxID != "" {
 		sandboxID = in.SandboxID
 	}
 	result, err := tx.ExecContext(ctx, insertSQL,
-		in.TaskID, in.CommitHash, in.ContentHash, in.AgentID, in.Position, now, sandboxID)
+		in.TaskID, in.CommitHash, in.ContentHash, in.ContentHashVersion, in.AgentID, in.Position, now, sandboxID)
 	if err != nil {
 		return fmt.Errorf("insert task_commit %s: %w", in.CommitHash, err)
 	}
@@ -117,7 +117,7 @@ func (s *Store) AddCommitToTask(ctx context.Context, taskID, commitHash, content
 // Refs: FR-4 (task -> commits query)
 func (s *Store) GetTaskCommits(ctx context.Context, taskID string) ([]CommitRecord, error) {
 	// Parameterized query for task -> commits lookup
-	const querySQL = `SELECT id, task_id, commit_hash, content_hash, agent_id, position, created_at, sandbox_id
+	const querySQL = `SELECT id, task_id, commit_hash, content_hash, content_hash_version, agent_id, position, created_at, sandbox_id
 		FROM task_commits WHERE task_id = ? ORDER BY position ASC`
 
 	return s.queryCommitRecords(ctx, querySQL, taskID)
@@ -130,7 +130,7 @@ func (s *Store) GetTaskCommits(ctx context.Context, taskID string) ([]CommitReco
 // support before exposing this through the CLI. Refs: FR-17.18
 func (s *Store) GetUnsandboxedCommits(ctx context.Context) ([]CommitRecord, error) {
 	// NULL sandbox_id = unsandboxed commit (provenance gap query)
-	const querySQL = `SELECT id, task_id, commit_hash, content_hash, agent_id, position, created_at, sandbox_id
+	const querySQL = `SELECT id, task_id, commit_hash, content_hash, content_hash_version, agent_id, position, created_at, sandbox_id
 		FROM task_commits WHERE sandbox_id IS NULL ORDER BY id ASC`
 
 	return s.queryCommitRecords(ctx, querySQL)
@@ -151,7 +151,7 @@ func (s *Store) queryCommitRecords(ctx context.Context, querySQL string, args ..
 			var r CommitRecord
 			var sandboxID sql.NullString
 			if err := rows.Scan(&r.ID, &r.TaskID, &r.CommitHash, &r.ContentHash,
-				&r.AgentID, &r.Position, &r.CreatedAt, &sandboxID); err != nil {
+				&r.ContentHashVersion, &r.AgentID, &r.Position, &r.CreatedAt, &sandboxID); err != nil {
 				return fmt.Errorf("scan task commit: %w", err)
 			}
 			if sandboxID.Valid {
@@ -171,30 +171,30 @@ func (s *Store) queryCommitRecords(ctx context.Context, querySQL string, args ..
 // Returns ErrTaskNotFound if no mapping exists.
 // Refs: FR-4 (commit -> task query)
 func (s *Store) GetCommitTask(ctx context.Context, commitHash string) (string, error) {
-	taskID, _, err := s.GetCommitProvenance(ctx, commitHash)
+	taskID, _, _, err := s.GetCommitProvenance(ctx, commitHash)
 	return taskID, err
 }
 
 // GetCommitProvenance returns the indexed task_id and authoritative ADR-002
-// content_hash (SHA-256) for a commit hash. This is the read-path join that
+// content_hash (SHA-256), with its formula version, for a commit hash. This is the read-path join that
 // lets show/log surface a commit's provenance — the content_hash is recorded
 // at create time and cannot be recomputed from the git object alone (it covers
 // the file diffs, which the object does not carry). Returns ErrTaskNotFound if
 // the commit was never indexed. Refs: FR-4, ADR-002, MGIT-19
-func (s *Store) GetCommitProvenance(ctx context.Context, commitHash string) (taskID, contentHash string, err error) {
-	// Parameterized commit -> (task_id, content_hash) reverse lookup.
-	const querySQL = `SELECT task_id, content_hash FROM task_commits WHERE commit_hash = ? LIMIT 1`
+func (s *Store) GetCommitProvenance(ctx context.Context, commitHash string) (taskID, contentHash string, hashVersion int, err error) {
+	// Parameterized commit -> (task_id, content_hash, version) reverse lookup.
+	const querySQL = `SELECT task_id, content_hash, content_hash_version FROM task_commits WHERE commit_hash = ? LIMIT 1`
 
 	err = s.ReadTx(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, querySQL, commitHash).Scan(&taskID, &contentHash)
+		return tx.QueryRowContext(ctx, querySQL, commitHash).Scan(&taskID, &contentHash, &hashVersion)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", fmt.Errorf("%w: no task for commit %s", model.ErrTaskNotFound, commitHash)
+		return "", "", 0, fmt.Errorf("%w: no task for commit %s", model.ErrTaskNotFound, commitHash)
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("query commit provenance %s: %w", commitHash, err)
+		return "", "", 0, fmt.Errorf("query commit provenance %s: %w", commitHash, err)
 	}
-	return taskID, contentHash, nil
+	return taskID, contentHash, hashVersion, nil
 }
 
 // DeleteFromTask always returns ErrAppendOnlyViolation.

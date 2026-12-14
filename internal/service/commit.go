@@ -146,7 +146,10 @@ func (s *CommitService) CreateCommit(ctx context.Context, req CreateCommitReques
 	position := len(existing)
 
 	// Store in SQLite index
-	err = s.indexStore.AddCommitToTask(ctx, req.TaskID, hash, commit.ContentHash, req.AgentID, position)
+	err = s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
+		TaskID: req.TaskID, CommitHash: hash, AgentID: req.AgentID, Position: position, Origin: index.OriginHost,
+		ContentHash: commit.ContentHash, ContentHashVersion: commit.ContentHashVersion,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("index commit: %w", err)
 	}
@@ -262,14 +265,14 @@ func (s *CommitService) ListCommits(ctx context.Context) ([]*model.Commit, error
 // does not carry), so the index is its sole authoritative source on read.
 // Refs: FR-4, ADR-002, MGIT-19
 func (s *CommitService) enrichProvenance(ctx context.Context, c *model.Commit) error {
-	taskID, contentHash, err := s.indexStore.GetCommitProvenance(ctx, c.CommitID)
+	taskID, contentHash, hashVersion, err := s.indexStore.GetCommitProvenance(ctx, c.CommitID)
 	if errors.Is(err, model.ErrTaskNotFound) {
 		return nil // not indexed (e.g. initial system commit); leave parsed fields
 	}
 	if err != nil {
 		return fmt.Errorf("enrich provenance for %s: %w", c.CommitID, err)
 	}
-	c.ContentHash = contentHash
+	c.ContentHash, c.ContentHashVersion = contentHash, hashVersion
 	if c.TaskID.IsZero() {
 		if tid, perr := model.ParseTaskID(taskID); perr == nil {
 			c.TaskID = tid

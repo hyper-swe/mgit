@@ -120,6 +120,7 @@ func (cs *CommitStore) CreateDetachedCommitForTree(c *model.Commit, parent, tree
 		return "", fmt.Errorf("create detached commit: %w", err)
 	}
 	c.CommitID = hash.String()
+	c.ContentHashVersion = model.ContentHashV2
 	c.ContentHash = c.ComputeContentHash()
 	return c.CommitID, nil
 }
