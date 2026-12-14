@@ -83,5 +83,5 @@ func TestJournaledTreeDiffRestoresBytesWithoutConsumingStaging(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, ApplyJournal{Root: repo.Root(), CommitHash: next, ContentHash: meta.ContentHash,
-		Index: entry, Diffs: inverse}, journal)
+		ContentHashVersion: model.ContentHashV2, Index: entry, Diffs: inverse}, journal)
 }

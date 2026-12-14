@@ -43,6 +43,7 @@ Step
 | `position` | integer | The step's place in the task, counted from 0. |
 | `commit_id` | string | The micro-commit id. |
 | `content_hash` | string | The commit's integrity hash. |
+| `content_hash_version` | integer, optional | The formula that made `content_hash` (ADR-002). Absent means the original formula. |
 | `parent_id` | string, optional | The parent commit id. Absent when there is none. |
 | `agent_id` | string | The agent that recorded the step. |
 | `created_at` | string | When the step was recorded, UTC, RFC 3339. |
