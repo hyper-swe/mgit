@@ -92,32 +92,75 @@ func stripMarked(body, begin, end string) (out string, found bool) {
 	}
 }
 
-// stripMarkedFile removes the marked block from path. A regular file left
-// with nothing but space held only the block, so it is removed; a symlink
-// is kept and its target rewritten. A missing file or one with no block is
-// left alone.
+// stripMarkedFile removes the marked block from path, a file at the top of a
+// worktree. A regular file left with nothing but space held only the block, so
+// it is removed; a symlink is kept and its target rewritten, unless it
+// resolves outside the worktree. A missing file or one with no block is left
+// alone.
 func stripMarkedFile(path, begin, end string) error {
-	existing, err := os.ReadFile(path) //nolint:gosec // worktree-owned generated file
+	name := filepath.Base(path)
+	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("stat %s: %w", name, err)
+	}
+	rel := name
+	if info.Mode()&os.ModeSymlink != 0 {
+		if rel, err = resolveWithin(filepath.Dir(path), path); err != nil || rel == "" {
+			return err
+		}
+	}
+	// every read and write goes through the worktree's root, so a link swapped
+	// in after the check above still cannot lead out of it
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("open worktree of %s: %w", name, err)
+	}
+	defer func() { _ = root.Close() }()
+
+	existing, err := root.ReadFile(rel)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", name, err)
 	}
 	out, found := stripMarked(string(existing), begin, end)
 	if !found {
 		return nil
 	}
-	if info, lerr := os.Lstat(path); lerr == nil && info.Mode().IsRegular() && strings.TrimSpace(out) == "" {
-		if err := os.Remove(path); err != nil {
-			return fmt.Errorf("remove %s: %w", filepath.Base(path), err)
+	if info.Mode().IsRegular() && strings.TrimSpace(out) == "" {
+		if err := root.Remove(name); err != nil {
+			return fmt.Errorf("remove %s: %w", name, err)
 		}
 		return nil
 	}
-	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { //nolint:gosec // worktree-owned generated file
-		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
+	if err := root.WriteFile(rel, []byte(out), 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil
+}
+
+// resolveWithin returns where the link at path leads, relative to dir. It is
+// empty with no error when the link leads nowhere, and an error when it leads
+// outside dir. Refs: HSWE-47.8.2
+func resolveWithin(dir, path string) (string, error) {
+	name := filepath.Base(path)
+	target, err := filepath.EvalSymlinks(path)
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", name, err)
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve worktree of %s: %w", name, err)
+	}
+	rel, err := filepath.Rel(realDir, target)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("%s resolves outside the worktree: left as it is", name)
+	}
+	return rel, nil
 }
 
 // linksTo reports whether link is a symlink to the regular file target.
