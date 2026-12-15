@@ -31,7 +31,7 @@ mgit adopts a **dual-hash model**:
    - SHA-1: recompute from git object content, compare to the claimed object ID
    - SHA-256: recompute from mgit metadata, compare to the claimed content_hash
 
-   `mgit verify` checks that commits exist and chain to their parents. It does not yet recompute the stored content_hash.
+   `mgit verify` recomputes the stored content_hash of each record that was written with its hashed diffs (see "What verify recomputes").
 
 4. **Audit trail references** use SHA-256 content_hash as the canonical identifier for regulatory compliance (DO-178C, IEC 62304). Git SHA-1 object IDs are treated as internal implementation details.
 
@@ -51,6 +51,18 @@ Revised 2026-12-14 (MGIT-11.12.5). Every record names its formula in `content_ha
 A new landing must use the current version. A version this build does not know never matches.
 
 An mgit release older than this revision can open the upgraded index, and the rows it writes are recorded as version 0. It cannot import a bundle that carries version 2 rows: the bundle checksum does not match.
+
+## What verify recomputes
+
+Added by MGIT-11.12.8. Each new record stores the exact `file_diffs` bytes its hash covered. `mgit verify` rebuilds `message`, parent, `created_at` and `agent_id` from the git object, takes `task_id` from the record and the diffs from the store, and compares. A difference, a record that has lost its stored diffs, or a version this build does not know fails the command.
+
+A record written before this, or imported from a bundle, holds no diffs. It is reported as not checked, never as verified; bundles do not carry the diffs.
+
+**What the hash covers per path.** For commits made with the CLI or the MCP server the hashed `file_diffs` is `null`, so content_hash does not cover file content there: the content of those commits rests on the git tree's SHA-1. A squash hashes an empty list: it takes its diffs from the records it joins, and commits read back from git carry none, so its content likewise rests on the tree's SHA-1 (tracked as MGIT-11.12.11). Sandbox landings hash the paths and blob ids that changed. Rollback and cherry-pick hash the diffs they applied, and the REST API hashes the diffs the caller sent.
+
+**Limits.** The check finds a stored hash that no longer matches its record. It does not stop someone who can write the database from rewriting the hash and the diffs together, and it does not compare the record's `agent_id` with the object. An imported record may name version 0, which does not cover `agent_id`.
+
+`task_commits` refuses updates in the database itself.
 
 ## Rationale
 

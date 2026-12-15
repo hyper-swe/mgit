@@ -295,6 +295,7 @@ func (s *RollbackService) recordRollback(ctx context.Context, taskID, hash strin
 	err := s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
 		TaskID: taskID, CommitHash: hash, AgentID: rollbackAgentID, Position: position, Origin: index.OriginHost,
 		ContentHash: plan.revert.ContentHash, ContentHashVersion: plan.revert.ContentHashVersion,
+		HashedDiffs: plan.revert.HashedFileDiffs(),
 	})
 	if err != nil {
 		return fmt.Errorf("rollback task %s: index revert commit: %w", taskID, err)

@@ -158,6 +158,15 @@ func (s *BundleService) Import(ctx context.Context, data []byte, mode ImportMode
 		return nil, fmt.Errorf("bundle import: %w: commit count mismatch", model.ErrVerificationFailed)
 	}
 
+	// A formula this build does not know could never be verified, so nothing
+	// from such a bundle is written. Refs: MGIT-11.12.8
+	for _, r := range bundle.TaskCommits {
+		if !model.KnownContentHashVersion(r.ContentHashVersion) {
+			return nil, fmt.Errorf("bundle import: %w: record %s (task %s) has unknown content_hash_version %d; a newer mgit may be needed",
+				model.ErrVerificationFailed, r.CommitHash, r.TaskID, r.ContentHashVersion)
+		}
+	}
+
 	// For replace mode: refuse if the destination already holds any of
 	// the bundle's task IDs (task_commits is append-only — we cannot
 	// delete and re-insert).

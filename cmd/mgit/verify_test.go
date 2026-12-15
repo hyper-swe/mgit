@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/hyper-swe/mgit/internal/service"
 )
 
 // TestReportVerifyResult_CleanRepo_ExitZero verifies that a clean verify
@@ -14,7 +16,7 @@ import (
 // Refs: MGIT-21
 func TestReportVerifyResult_CleanRepo_ExitZero(t *testing.T) {
 	var out, errOut bytes.Buffer
-	err := reportVerifyResult(&out, &errOut, nil, false)
+	err := reportVerifyResult(&out, &errOut, nil, service.ContentReport{}, false)
 	require.NoError(t, err)
 	assert.Contains(t, out.String(), "All checks passed")
 }
@@ -27,7 +29,7 @@ func TestReportVerifyResult_IssuesFound_ExitNonZero(t *testing.T) {
 	var out, errOut bytes.Buffer
 	issues := []string{"git commit deadbeef has no index entry"}
 
-	err := reportVerifyResult(&out, &errOut, issues, false)
+	err := reportVerifyResult(&out, &errOut, issues, service.ContentReport{}, false)
 
 	require.Error(t, err, "verify with issues must return a non-zero exit")
 	var ee *exitError
@@ -44,7 +46,7 @@ func TestReportVerifyResult_JSON_IssuesFound_ExitNonZero(t *testing.T) {
 	var out, errOut bytes.Buffer
 	issues := []string{"git commit deadbeef has no index entry"}
 
-	err := reportVerifyResult(&out, &errOut, issues, true)
+	err := reportVerifyResult(&out, &errOut, issues, service.ContentReport{}, true)
 
 	require.Error(t, err)
 	var ee *exitError
@@ -56,7 +58,7 @@ func TestReportVerifyResult_JSON_IssuesFound_ExitNonZero(t *testing.T) {
 // exits 0. Refs: MGIT-21
 func TestReportVerifyResult_JSON_Clean_ExitZero(t *testing.T) {
 	var out, errOut bytes.Buffer
-	err := reportVerifyResult(&out, &errOut, nil, true)
+	err := reportVerifyResult(&out, &errOut, nil, service.ContentReport{}, true)
 	require.NoError(t, err)
 	assert.Contains(t, out.String(), `"ok":true`)
 }

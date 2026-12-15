@@ -91,6 +91,7 @@ func (l *Lander) Land(ctx context.Context, taskID string, pool []Object, commits
 			Position:           c.Position,
 			SandboxID:          sandboxID,
 			Origin:             index.OriginLand,
+			HashedDiffs:        c.Commit.HashedFileDiffs(),
 		})
 	}
 	if err := l.appender.AppendTaskCommits(ctx, rows); err != nil {

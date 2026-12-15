@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mgit verify` recomputes the content_hash of each record written from now on
+  and fails on a mismatch or an unknown formula version. Earlier and imported
+  records are listed as not checked, and "All checks passed" is not printed
+  while there are any. Bundle import refuses a record with an unknown version.
 - `content_hash` now covers `agent_id`, and each field is length-prefixed, so
   two records that differ only in their agent no longer share a hash. Each
   record stores which formula made its value (`content_hash_version`); existing

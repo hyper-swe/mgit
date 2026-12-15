@@ -57,6 +57,6 @@ func TestDeliveryLabel_LogExportAndVerifyTools(t *testing.T) {
 	res, err := srv.verifyTool(ctx, makeToolReq(map[string]any{"task_id": "LBL-3"}))
 	require.NoError(t, err)
 	require.False(t, res.IsError, inProcResultText(t, res))
-	assert.Contains(t, inProcResultText(t, res), "Task LBL-3: all commits verified")
+	assert.Contains(t, inProcResultText(t, res), "Task LBL-3: 0 verified, 1 not checked (diffs not stored)")
 	assert.Contains(t, inProcResultText(t, res), "1 of 1 ledger rows are not delivered")
 }

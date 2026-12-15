@@ -138,6 +138,7 @@ func (s *SquashService) SquashTask(ctx context.Context, req SquashRequest) (*mod
 	err = s.indexStore.AppendTaskCommit(ctx, index.TaskCommitInsert{
 		TaskID: req.TaskID, CommitHash: hash, AgentID: "mgit-squash", Position: position, Origin: index.OriginHost,
 		ContentHash: squashCommit.ContentHash, ContentHashVersion: squashCommit.ContentHashVersion,
+		HashedDiffs: squashCommit.HashedFileDiffs(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("squash task %s: index squash commit: %w", req.TaskID, err)

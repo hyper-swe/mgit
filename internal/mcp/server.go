@@ -11,6 +11,7 @@ import (
 	"math"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -538,11 +539,21 @@ func (s *Server) verifyTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 		if err := s.verify.VerifyTaskCommits(ctx, taskID); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		content, err := s.verify.VerifyContent(ctx, taskID)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		if len(content.Failures) > 0 {
+			return mcp.NewToolResultError(strings.Join(content.Failures, "\n")), nil
+		}
 		note, err := s.verify.DeliveryNote(ctx, taskID)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		result := fmt.Sprintf("Task %s: all commits verified", taskID)
+		if len(content.NotChecked) > 0 {
+			result = fmt.Sprintf("Task %s: %s", taskID, content.Summary())
+		}
 		if note != "" {
 			result += "\n" + note
 		}
@@ -552,6 +563,14 @@ func (s *Server) verifyTool(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 	issues, err := s.verify.VerifyIndexIntegrity(ctx)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
+	}
+	content, err := s.verify.VerifyContent(ctx, "")
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	issues = append(issues, content.Failures...)
+	if len(issues) == 0 && len(content.NotChecked) > 0 {
+		return mcp.NewToolResultText(content.Summary() + ": " + strings.Join(content.NotChecked, " ")), nil
 	}
 	if len(issues) == 0 {
 		return mcp.NewToolResultText("All checks passed"), nil

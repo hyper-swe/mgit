@@ -315,9 +315,17 @@ func (s *Server) verifyHandler(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
+	content, err := s.verify.VerifyContent(c.Request().Context(), "")
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+	issues = append(issues, content.Failures...)
 	return c.JSON(http.StatusOK, map[string]any{
-		"ok":     len(issues) == 0,
-		"issues": issues,
+		"ok":              len(issues) == 0 && len(content.NotChecked) == 0,
+		"issues":          issues,
+		"verified":        content.Verified,
+		"not_checked":     len(content.NotChecked),
+		"not_checked_ids": content.NotChecked,
 	})
 }
 

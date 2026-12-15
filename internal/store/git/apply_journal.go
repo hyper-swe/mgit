@@ -40,6 +40,9 @@ type ApplyJournal struct {
 	ContentHashVersion int              `json:"content_hash_version,omitempty"`
 	Index              ApplyIndexEntry  `json:"index"`
 	Diffs              []model.FileDiff `json:"diffs"`
+	// HashedDiffs is the exact input of ContentHash, which Diffs decoded from
+	// JSON need not reproduce. Absent in a journal from an earlier mgit.
+	HashedDiffs []byte `json:"hashed_diffs,omitempty"`
 }
 
 // applyJournalPath returns the journal's location inside the shared store.
