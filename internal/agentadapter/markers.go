@@ -1,7 +1,9 @@
 package agentadapter
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,8 +97,9 @@ func stripMarked(body, begin, end string) (out string, found bool) {
 // stripMarkedFile removes the marked block from path, a file at the top of a
 // worktree. A regular file left with nothing but space held only the block, so
 // it is removed; a symlink is kept and its target rewritten, unless it
-// resolves outside the worktree. A missing file or one with no block is left
-// alone.
+// resolves outside the worktree. A file with another name, or one that is not a
+// regular file, is left as it is and said so. A missing file or one with no
+// block is left alone.
 func stripMarkedFile(path, begin, end string) error {
 	name := filepath.Base(path)
 	info, err := os.Lstat(path)
@@ -120,9 +123,9 @@ func stripMarkedFile(path, begin, end string) error {
 	}
 	defer func() { _ = root.Close() }()
 
-	existing, err := root.ReadFile(rel)
+	existing, err := readSole(root, rel, name)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", name, err)
+		return err
 	}
 	out, found := stripMarked(string(existing), begin, end)
 	if !found {
@@ -134,7 +137,57 @@ func stripMarkedFile(path, begin, end string) error {
 		}
 		return nil
 	}
-	if err := root.WriteFile(rel, []byte(out), 0o600); err != nil {
+	return writeSole(root, rel, name, out)
+}
+
+// openSole opens rel under root when it is a regular file with one name. Both
+// are read from the open file, which is then the one read or written, so
+// nothing put at the path afterwards changes the answer. Refs: HSWE-47.8.2
+func openSole(root *os.Root, rel, name string, flag int) (*os.File, error) {
+	f, err := root.OpenFile(rel, flag|nonBlocking, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", name, err)
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("it is not a regular file")
+	}
+	if err == nil {
+		var names uint64
+		if names, err = linkCount(f); err == nil && names > 1 {
+			err = errors.New("it has more than one name")
+		}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s left as it is: %w", name, err)
+	}
+	return f, nil
+}
+
+func readSole(root *os.Root, rel, name string) ([]byte, error) {
+	f, err := openSole(root, rel, name, os.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	body, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	return body, nil
+}
+
+func writeSole(root *os.Root, rel, name, body string) error {
+	f, err := openSole(root, rel, name, os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	err = f.Truncate(0)
+	if err == nil {
+		_, err = f.WriteString(body)
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil
