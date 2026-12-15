@@ -40,13 +40,13 @@ func TestVerifyContent_EveryWritePathRecomputesClean(t *testing.T) {
 
 	t.Run("commit squash rollback", func(t *testing.T) {
 		env := setupTestEnv(t)
-		// Bytes that are not UTF-8 reach the squash hunks.
-		stageAndCommitFiles(t, env, "MGIT-50.1", "one", map[string]string{"f.txt": "caf\xe9\n"})
+		stageAndCommitFiles(t, env, "MGIT-50.1", "one", map[string]string{"f.txt": "one\n"})
 		_, err := env.squash.SquashTask(ctx, SquashRequest{TaskID: "MGIT-50.1"})
 		require.NoError(t, err)
 		requireAllVerified(t, env, "MGIT-50.1", 2)
 
-		stageAndCommitFiles(t, env, "MGIT-50.2", "two", map[string]string{"g.txt": "two\n"})
+		// Bytes that are not UTF-8 reach the rollback hunks.
+		stageAndCommitFiles(t, env, "MGIT-50.2", "two", map[string]string{"g.txt": "caf\xe9\n"})
 		_, err = env.rollbk.RollbackTask(ctx, RollbackRequest{TaskID: "MGIT-50.2"})
 		require.NoError(t, err)
 		requireAllVerified(t, env, "MGIT-50.2", 2)

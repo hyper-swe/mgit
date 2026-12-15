@@ -58,7 +58,7 @@ Added by MGIT-11.12.8. Each new record stores the exact `file_diffs` bytes its h
 
 A record written before this, or imported from a bundle, holds no diffs. It is reported as not checked, never as verified; bundles do not carry the diffs.
 
-**What the hash covers per path.** For commits made with the CLI or the MCP server the hashed `file_diffs` is `null`, so content_hash does not cover file content there: the content of those commits rests on the git tree's SHA-1. Sandbox landings hash the paths and blob ids that changed. Squash, rollback and cherry-pick hash the diffs they applied, and the REST API hashes the diffs the caller sent.
+**What the hash covers per path.** For commits made with the CLI or the MCP server the hashed `file_diffs` is `null`, so content_hash does not cover file content there: the content of those commits rests on the git tree's SHA-1. A squash hashes an empty list: it takes its diffs from the records it joins, and commits read back from git carry none, so its content likewise rests on the tree's SHA-1 (tracked as MGIT-11.12.11). Sandbox landings hash the paths and blob ids that changed. Rollback and cherry-pick hash the diffs they applied, and the REST API hashes the diffs the caller sent.
 
 **Limits.** The check finds a stored hash that no longer matches its record. It does not stop someone who can write the database from rewriting the hash and the diffs together, and it does not compare the record's `agent_id` with the object. An imported record may name version 0, which does not cover `agent_id`.
 
