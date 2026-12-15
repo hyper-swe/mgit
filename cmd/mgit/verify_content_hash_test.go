@@ -40,7 +40,7 @@ func editLedger(t *testing.T, dir string, statements ...string) {
 
 // editStoredDiffs applies edit where the ledger stores hashed diffs. A ledger
 // without those columns already holds no diffs, so the assertions that follow
-// judge verify's behaviour there and not the setup.
+// judge verify's behavior there and not the setup.
 func editStoredDiffs(t *testing.T, dir, edit string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(dir, ".mgit", "index.db"))
