@@ -177,13 +177,21 @@ func TestInjectGuestBinaries_SourceBuildIsStillReachedWhenNothingIsShipped(t *te
 	built := map[string]bool{}
 	src := resolveGuestBinaries("", filepath.Join(t.TempDir(), "mgit"))
 
-	err := injectGuestBinariesWith(t.TempDir(), src, func(pkg, _ string) error {
+	base := t.TempDir()
+	// A real build writes the binary where it is told; the stub does the same,
+	// because the result is installed from that file.
+	err := injectGuestBinariesWith(base, src, func(pkg, out string) error {
 		built[pkg] = true
-		return nil
+		return os.WriteFile(out, []byte("built "+pkg), 0o755) //nolint:gosec // test stub
 	})
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]bool{"./cmd/mgit-guest": true, "./cmd/mgit": true}, built)
+	for dest, pkg := range map[string]string{"sbin/mgit-guest": "./cmd/mgit-guest", "bin/mgit": "./cmd/mgit"} {
+		got, rerr := os.ReadFile(filepath.Join(base, dest)) //nolint:gosec // test temp path
+		require.NoError(t, rerr)
+		assert.Equal(t, "built "+pkg, string(got))
+	}
 }
 
 // TestBundledGuestBinDir_FollowsASymlinkedInstall covers the ordinary way a

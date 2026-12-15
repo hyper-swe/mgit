@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -468,12 +470,13 @@ const (
 )
 
 // extractTar writes one decompressed layer into destDir, applying whiteouts
-// and refusing any entry that would escape.
+// and refusing any entry that would leave it.
 func extractTar(r io.Reader, destDir string) error {
-	root, err := filepath.Abs(destDir)
+	root, err := os.OpenRoot(destDir)
 	if err != nil {
-		return fmt.Errorf("guest base: resolve %s: %w", destDir, err)
+		return fmt.Errorf("guest base: open %s: %w", destDir, err)
 	}
+	defer func() { _ = root.Close() }()
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -483,128 +486,149 @@ func extractTar(r io.Reader, destDir string) error {
 		if err != nil {
 			return fmt.Errorf("guest base: read layer: %w", err)
 		}
-		target, err := safeJoin(root, hdr.Name)
+		rel, err := entryPath(hdr.Name)
 		if err != nil {
 			return err
 		}
-		if handled, err := applyWhiteout(root, hdr.Name); err != nil {
+		if handled, err := applyWhiteout(root, rel); err != nil {
 			return err
 		} else if handled {
 			continue
 		}
-		if err := writeEntry(tr, hdr, target, root); err != nil {
+		if err := writeEntry(root, tr, hdr, rel); err != nil {
 			return err
 		}
 	}
-}
-
-// safeJoin resolves a tar entry against the destination, refusing anything
-// that escapes it. A layer entry writing outside the base would land in the
-// host filesystem during an ordinary pull, before any VM exists.
-func safeJoin(root, name string) (string, error) {
-	clean := filepath.Clean(filepath.Join(root, name))
-	if clean != root && !strings.HasPrefix(clean, root+string(os.PathSeparator)) {
-		return "", fmt.Errorf(
-			"guest base: layer entry %q escapes the base directory; refusing to extract", name)
-	}
-	return clean, nil
 }
 
 // applyWhiteout deletes what an upper layer marks as removed, reporting
 // whether the entry was a whiteout marker (and so must not be written).
-func applyWhiteout(root, name string) (bool, error) {
-	base := filepath.Base(name)
+func applyWhiteout(root *os.Root, rel string) (bool, error) {
+	base := filepath.Base(rel)
 	if !strings.HasPrefix(base, whiteoutPrefix) {
 		return false, nil
 	}
-	dir := filepath.Dir(name)
+	dir := filepath.Dir(rel)
 	if base == opaqueWhiteout {
 		// Opaque: everything already in this directory is hidden.
-		target, err := safeJoin(root, dir)
-		if err != nil {
-			return true, err
-		}
-		entries, err := os.ReadDir(target)
-		if err != nil {
-			// Nothing has been extracted at that path yet, so there is
-			// nothing for the opaque marker to hide. Not an error: an opaque
-			// whiteout in the FIRST layer is legitimate and common.
-			//nolint:nilerr // an absent directory means the whiteout is a no-op
-			return true, nil
-		}
-		for _, e := range entries {
-			if err := os.RemoveAll(filepath.Join(target, e.Name())); err != nil {
-				return true, fmt.Errorf("guest base: apply opaque whiteout in %s: %w", dir, err)
-			}
+		if err := clearDir(root, dir); err != nil {
+			return true, fmt.Errorf("guest base: apply opaque whiteout in %s: %w", dir, err)
 		}
 		return true, nil
 	}
-	target, err := safeJoin(root, filepath.Join(dir, strings.TrimPrefix(base, whiteoutPrefix)))
-	if err != nil {
-		return true, err
+	name := strings.TrimPrefix(base, whiteoutPrefix)
+	if name == "" || name == "." || name == ".." {
+		return true, fmt.Errorf("guest base: whiteout %q names no entry; refusing to extract", rel)
 	}
-	if err := os.RemoveAll(target); err != nil {
-		return true, fmt.Errorf("guest base: apply whiteout %s: %w", name, err)
+	at, err := resolveEntry(root, filepath.Join(dir, name))
+	if err == nil {
+		err = root.RemoveAll(at)
+	}
+	if err != nil {
+		return true, fmt.Errorf("guest base: apply whiteout %s: %w", rel, err)
 	}
 	return true, nil
 }
 
-// writeEntry materializes one tar entry.
-func writeEntry(tr io.Reader, hdr *tar.Header, target, root string) error {
-	switch hdr.Typeflag {
-	case tar.TypeDir:
-		return os.MkdirAll(target, 0o750)
-
-	case tar.TypeReg:
-		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
-			return fmt.Errorf("guest base: create %s: %w", filepath.Dir(target), err)
-		}
-		// Preserve only the executable bit: a base's tools must stay
-		// runnable, but the rest of the mode is not something we carry.
-		mode := os.FileMode(0o600)
-		if hdr.FileInfo().Mode()&0o111 != 0 {
-			mode = 0o700
-		}
-		// A layer may replace a file from a lower layer.
-		if err := os.RemoveAll(target); err != nil {
-			return fmt.Errorf("guest base: replace %s: %w", hdr.Name, err)
-		}
-		f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode) //nolint:gosec // path checked by safeJoin
-		if err != nil {
-			return fmt.Errorf("guest base: create %s: %w", hdr.Name, err)
-		}
-		defer func() { _ = f.Close() }()
-		if _, err := io.Copy(f, io.LimitReader(tr, maxLayerBytes)); err != nil {
-			return fmt.Errorf("guest base: write %s: %w", hdr.Name, err)
-		}
+// clearDir removes what the folder dir holds. No folder there is not an error:
+// an opaque whiteout in the FIRST layer is legitimate and common.
+func clearDir(root *os.Root, dir string) error {
+	dir, err := resolveDir(root, dir)
+	if errors.Is(err, syscall.ENOTDIR) {
 		return nil
-
-	case tar.TypeSymlink:
-		// Symlink TARGETS are not resolved here: a base legitimately contains
-		// links to absolute paths that only exist inside the guest (/bin/sh
-		// -> /usr/bin/busybox). What matters is that the LINK ITSELF is
-		// written inside the tree, which safeJoin already established.
-		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+	}
+	if err != nil {
+		return err
+	}
+	f, err := root.Open(dir)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	names, err := f.Readdirnames(-1)
+	if errors.Is(err, syscall.ENOTDIR) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := root.RemoveAll(filepath.Join(dir, name)); err != nil {
 			return err
 		}
-		_ = os.RemoveAll(target)
-		return os.Symlink(hdr.Linkname, target)
+	}
+	return nil
+}
 
-	case tar.TypeLink:
-		source, err := safeJoin(root, hdr.Linkname)
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
-			return err
-		}
-		_ = os.RemoveAll(target)
-		return os.Link(source, target)
-
+// writeEntry materializes one tar entry at rel.
+func writeEntry(root *os.Root, tr io.Reader, hdr *tar.Header, rel string) error {
+	switch hdr.Typeflag {
+	case tar.TypeDir, tar.TypeReg, tar.TypeSymlink, tar.TypeLink:
 	default:
 		// Devices, fifos and sockets are skipped rather than refused: images
 		// commonly carry /dev nodes that a virtio-fs guest does not use, and
 		// creating them needs privileges a pull should not want.
 		return nil
 	}
+	at, err := resolveEntry(root, rel)
+	if err != nil {
+		return fmt.Errorf("guest base: create %s: %w", hdr.Name, err)
+	}
+	if hdr.Typeflag == tar.TypeDir {
+		if err := makeDir(root, at, 0o750); err != nil {
+			return fmt.Errorf("guest base: create %s: %w", hdr.Name, err)
+		}
+		return nil
+	}
+	if rel == "." {
+		return fmt.Errorf("guest base: layer entry %q would replace the base itself; refusing to extract", hdr.Name)
+	}
+
+	switch hdr.Typeflag {
+	case tar.TypeReg:
+		// Preserve only the executable bit: a base's tools must stay
+		// runnable, but the rest of the mode is not something we carry.
+		mode := os.FileMode(0o600)
+		if hdr.FileInfo().Mode()&0o111 != 0 {
+			mode = 0o700
+		}
+		// A layer may replace a file, or a whole folder, from a lower layer.
+		if err = root.RemoveAll(at); err == nil {
+			err = replaceFile(root, at, io.LimitReader(tr, maxLayerBytes), mode)
+		}
+	case tar.TypeSymlink:
+		// Symlink TARGETS are not resolved here: a base legitimately contains
+		// links to absolute paths that only exist inside the guest (/bin/sh
+		// -> /usr/bin/busybox). A later write through such a link resolves it
+		// inside the base.
+		if err = makeRoomFor(root, at); err == nil {
+			err = root.Symlink(hdr.Linkname, at)
+		}
+	case tar.TypeLink:
+		source, serr := entryPath(hdr.Linkname)
+		if serr == nil {
+			source, serr = resolveEntry(root, source)
+		}
+		if serr != nil {
+			return serr
+		}
+		if err = makeRoomFor(root, at); err == nil {
+			err = root.Link(source, at)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("guest base: create %s: %w", hdr.Name, err)
+	}
+	return nil
+}
+
+// makeRoomFor makes the folder holding rel and removes what is at rel.
+func makeRoomFor(root *os.Root, rel string) error {
+	if err := root.MkdirAll(filepath.Dir(rel), 0o750); err != nil {
+		return err
+	}
+	return root.RemoveAll(rel)
 }

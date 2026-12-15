@@ -1,6 +1,7 @@
 package guestbase
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,11 +58,7 @@ func WriteComposedBy(baseDir, version, source string) error {
 	if err != nil {
 		return fmt.Errorf("guest base: encode composed-by: %w", err)
 	}
-	full := filepath.Join(baseDir, filepath.FromSlash(composedByFile))
-	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-		return fmt.Errorf("guest base: create %s: %w", filepath.Dir(full), err)
-	}
-	if err := os.WriteFile(full, append(body, '\n'), 0o600); err != nil {
+	if err := WriteFile(baseDir, composedByFile, bytes.NewReader(append(body, '\n')), 0o600); err != nil {
 		return fmt.Errorf("guest base: write composed-by: %w", err)
 	}
 	return nil
