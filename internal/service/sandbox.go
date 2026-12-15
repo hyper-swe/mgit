@@ -93,15 +93,16 @@ type GrantReplayer interface {
 // (FR-17.1, reusing FR-16's ErrTaskAlreadyBound), and audits every
 // transition. Refs: FR-17.1, FR-17.9, FR-17.10
 type SandboxService struct {
-	manager model.SandboxManager
-	events  SandboxEventAppender
-	policy  SandboxPolicyReader
-	clock   func() time.Time
-	newID   func() (string, error)
-	egress  EgressController      // optional; nil disables host egress orchestration
-	capRev  CapabilityRevoker     // optional; nil disables capability-grant teardown
-	capRep  GrantReplayer         // optional; nil disables grant replay on resume
-	ports   PortPublishController // optional; nil disables one-way port publishing (SEC-09)
+	manager       model.SandboxManager
+	events        SandboxEventAppender
+	policy        SandboxPolicyReader
+	clock         func() time.Time
+	newID         func() (string, error)
+	egress        EgressController          // optional; nil disables host egress orchestration
+	capRev        CapabilityRevoker         // optional; nil disables capability-grant teardown
+	capRep        GrantReplayer             // optional; nil disables grant replay on resume
+	ports         PortPublishController     // optional; nil disables one-way port publishing (SEC-09)
+	cleanWorktree func(worktreePath string) // optional; nil leaves the worktree as it is
 	// registry is the DURABLE roster (MGIT-102). Nil leaves the service
 	// memory-only — the pre-MGIT-102 behavior, kept for wirings that have no
 	// index (unit tests, greet-only daemons), never for a serving daemon.
@@ -239,6 +240,14 @@ func (s *SandboxService) SetRegistry(r SandboxRegistry) {
 // the same reasons as SetEgressController. Refs: SEC-09, FR-17.8
 func (s *SandboxService) SetPortPublishController(c PortPublishController) {
 	s.ports = c
+}
+
+// SetWorktreeCleanup wires what is taken out of a worktree once its sandbox
+// is torn down, whatever asked for the teardown: a remove, a land, a deadline
+// or a shutdown. The sandbox is already gone by then, so it returns no error
+// and reports its own failures. Refs: HSWE-47.8.2
+func (s *SandboxService) SetWorktreeCleanup(clean func(worktreePath string)) {
+	s.cleanWorktree = clean
 }
 
 // Register binds a sandbox to a task+worktree and records it WITHOUT

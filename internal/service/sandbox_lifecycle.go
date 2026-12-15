@@ -214,6 +214,9 @@ func (s *SandboxService) teardownLocked(ctx context.Context, reg *sandboxReg, ev
 	if err := s.dropPersisted(ctx, reg.info.ID); err != nil {
 		return fmt.Errorf("sandbox teardown: %w", err)
 	}
+	if s.cleanWorktree != nil {
+		s.cleanWorktree(reg.info.WorktreePath)
+	}
 	return nil
 }
 

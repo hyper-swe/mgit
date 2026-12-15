@@ -12,6 +12,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/hyper-swe/mgit/internal/agentadapter"
 	"github.com/hyper-swe/mgit/internal/model"
 	"github.com/hyper-swe/mgit/internal/service"
 	"github.com/hyper-swe/mgit/internal/store/index"
@@ -64,6 +65,14 @@ func buildSandboxService(manager model.SandboxManager, hostRoot string, policySt
 	// command can read the base and write the worktree as. A daemon run as
 	// root delivers root-owned trees and its execs stay root. Refs: MGIT-151
 	svc.SetExecIdentity(model.IdentityForProcess(os.Getuid(), os.Getgid()))
+	// A sandbox the daemon takes down itself leaves no client to take the
+	// generated block out of the worktree. Refs: HSWE-47.8.2
+	svc.SetWorktreeCleanup(func(worktree string) {
+		if err := agentadapter.RemoveSandboxBlocks(worktree); err != nil {
+			slog.Default().Warn("sandbox block not removed", "event", "block_cleanup_error",
+				"worktree", worktree, "error", err)
+		}
+	})
 	// The daemon's own settle execs (a sync's read-back) run as an explicit
 	// privileged identity and are recorded to the same audit trail as the
 	// operator's --as-root, so a privileged internal exec is never silent.

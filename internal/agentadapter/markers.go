@@ -12,16 +12,30 @@ import (
 // no marked block is present. Used to upsert generated blocks into
 // user-owned files idempotently. Refs: MGIT-11.11.2, MGIT-11.11.3
 func replaceMarked(body, begin, end, section string) string {
-	start := strings.Index(body, begin)
-	stop := strings.Index(body, end)
-	if start >= 0 && stop > start {
-		stop += len(end)
+	if start, stop, ok := markedSpan(body, begin, end); ok {
 		return body[:start] + section + body[stop:]
 	}
 	if strings.TrimSpace(body) == "" {
 		return section + "\n"
 	}
 	return strings.TrimRight(body, "\n") + "\n\n" + section + "\n"
+}
+
+// markedSpan returns where the first block in body starts and stops. The end
+// is the first end marker after a begin marker, and the start is the last
+// begin marker before it: an earlier begin with no end of its own is the
+// user's text. Refs: HSWE-47.8.2
+func markedSpan(body, begin, end string) (start, stop int, ok bool) {
+	first := strings.Index(body, begin)
+	if first < 0 {
+		return 0, 0, false
+	}
+	// an end marker before the first begin must not hide the block
+	n := strings.Index(body[first:], end)
+	if n < 0 {
+		return 0, 0, false
+	}
+	return first + strings.LastIndex(body[first:first+n], begin), first + n + len(end), true
 }
 
 // upsertMarkedFile reads path, replaces (or appends) the marked section,
@@ -62,17 +76,11 @@ func hasMarkedBlock(path, begin string) (bool, error) {
 // was added before it. found is false when body holds no block.
 func stripMarked(body, begin, end string) (out string, found bool) {
 	for {
-		start := strings.Index(body, begin)
-		if start < 0 {
+		start, stop, ok := markedSpan(body, begin, end)
+		if !ok {
 			return body, found
 		}
-		// the end marker is the one after this begin: a stray one earlier
-		// in the file must not hide the block
-		stop := strings.Index(body[start:], end)
-		if stop < 0 {
-			return body, found
-		}
-		before, after := body[:start], strings.TrimPrefix(body[start+stop+len(end):], "\n")
+		before, after := body[:start], strings.TrimPrefix(body[stop:], "\n")
 		// one blank line between the neighbors, not two
 		if strings.HasSuffix(before, "\n\n") {
 			after = strings.TrimPrefix(after, "\n")
@@ -108,6 +116,36 @@ func stripMarkedFile(path, begin, end string) error {
 	}
 	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { //nolint:gosec // worktree-owned generated file
 		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// linksTo reports whether link is a symlink to the regular file target.
+func linksTo(link, target string) bool {
+	li, err := os.Lstat(link)
+	if err != nil || li.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	ti, err := os.Lstat(target)
+	if err != nil || !ti.Mode().IsRegular() {
+		return false
+	}
+	resolved, err := os.Stat(link)
+	return err == nil && os.SameFile(resolved, ti)
+}
+
+// stripLinkedPair strips one file known under two names. When the file held
+// only the block it is removed, and the link to it goes too: nothing is left
+// pointing nowhere. Refs: HSWE-47.8.2
+func stripLinkedPair(link, target, begin, end string) error {
+	if err := stripMarkedFile(target, begin, end); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		return nil
+	}
+	if err := os.Remove(link); err != nil {
+		return fmt.Errorf("remove %s: %w", filepath.Base(link), err)
 	}
 	return nil
 }
