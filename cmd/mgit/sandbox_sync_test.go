@@ -287,3 +287,11 @@ func TestSandboxSync_Help_SaysAConflictNeedsAHostChangeToo(t *testing.T) {
 	assert.Contains(t, out, "sandbox remove", "the other discard path: re-deliver everything")
 	assert.Contains(t, out, "a path only the guest changed is kept", "the --force flag's own line says it too")
 }
+
+func TestSyncConflictExportBeforeForce(t *testing.T) {
+	var out bytes.Buffer
+	writeSyncConflicts(&out, &model.WorktreeSyncReport{Conflicts: []model.WorktreeSyncConflict{{Path: "draft.txt", Reason: "modified"}}})
+	require.Contains(t, out.String(), "draft.txt")
+	require.Contains(t, out.String(), "Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences.")
+	require.Contains(t, out.String(), "Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one.")
+}

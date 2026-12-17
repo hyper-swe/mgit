@@ -1,6 +1,8 @@
 package worktreesync
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,7 +82,7 @@ func TestSyncGuestRewriteDuringReconcile(t *testing.T) {
 	}
 	_, err := f.sync(false)
 	require.NoError(t, err)
-	require.Contains(t, baseline(t, f), "a")
+	require.Equal(t, fmt.Sprintf("%x", sha256.Sum256([]byte("shared"))), baseline(t, f)["a"].Hash)
 	require.Equal(t, "later", readFile(t, filepath.Join(f.guestTree, "a")))
 }
 
@@ -135,4 +137,61 @@ func TestComputeLandingModesAndConflicts(t *testing.T) {
 			require.Empty(t, p.Delete)
 		})
 	}
+}
+
+func TestSyncHeal076Record(t *testing.T) {
+	f := newFixture(t, map[string]string{"edit": "old"})
+	// The original on-disk record: SHA-256 of "old" and mode 0600.
+	const previous = `{"edit":{"Hash":"cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4","Mode":384}}`
+	require.NoError(t, os.WriteFile(filepath.Join(f.stateDir, manifestName), []byte(previous), 0600))
+	reserved := map[string]string{".git/HEAD": "guest git", ".mgit/HEAD": "guest store"}
+	writeTree(t, f.guestTree, reserved)
+	writeTree(t, f.worktree, map[string]string{".git/HEAD": "host git"})
+	files := map[string]string{"edit": "changed", "added": "new"}
+	for _, root := range []string{f.worktree, f.guestTree} {
+		writeTree(t, root, files)
+	}
+	expected, err := BuildManifest(f.guestTree)
+	require.NoError(t, err)
+	result, err := f.sync(false)
+	require.NoError(t, err)
+	require.False(t, result.Changed())
+	got := baseline(t, f)
+	for path := range files {
+		require.Equal(t, expected[path], got[path])
+	}
+	for path, want := range reserved {
+		require.NotContains(t, got, path)
+		require.Equal(t, want, readFile(t, filepath.Join(f.guestTree, path)))
+	}
+}
+
+func TestSyncNamedDivergenceAndRemedy(t *testing.T) {
+	f := newFixture(t, map[string]string{"a": "first", "b": "second", "removed": "before"})
+	writeTree(t, f.worktree, map[string]string{"mode": "same", "kind": "symlink:a"})
+	writeTree(t, f.guestTree, map[string]string{"mode": "same", "removed": "draft"})
+	require.NoError(t, os.Chmod(filepath.Join(f.guestTree, "mode"), 0700)) //nolint:gosec // test owner execute
+	require.NoError(t, os.Remove(filepath.Join(f.worktree, "removed")))
+	require.NoError(t, os.Symlink("a", filepath.Join(f.guestTree, "kind")))
+	require.NoError(t, os.Symlink("a", filepath.Join(f.worktree, "target")))
+	require.NoError(t, os.Symlink("b", filepath.Join(f.guestTree, "target")))
+	before := baseline(t, f)
+	guest, err := BuildManifest(f.guestTree)
+	require.NoError(t, err)
+	_, err = f.sync(false)
+	require.ErrorIs(t, err, ErrConflict)
+	var conflict *ConflictError
+	require.ErrorAs(t, err, &conflict)
+	var paths []string
+	for _, c := range conflict.Conflicts {
+		paths = append(paths, c.Path)
+		require.ErrorContains(t, err, c.Path)
+	}
+	require.ElementsMatch(t, []string{"mode", "kind", "target", "removed"}, paths)
+	require.Equal(t, before, baseline(t, f))
+	after, readErr := BuildManifest(f.guestTree)
+	require.NoError(t, readErr)
+	require.Equal(t, guest, after)
+	require.ErrorContains(t, err, "Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences.")
+	require.ErrorContains(t, err, "Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one.")
 }

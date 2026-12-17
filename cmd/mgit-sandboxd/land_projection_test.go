@@ -45,6 +45,9 @@ func newProjectionFixtureMode(t *testing.T, mode string) projectionFixture {
 		require.NoError(t, os.Remove(filepath.Join(root, "existing.txt")))
 		require.NoError(t, os.Symlink("base-link", filepath.Join(root, "existing.txt")))
 	}
+	if mode == "generated" {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(landingDoc("base")), 0600))
+	}
 	repo, err := gitstore.Init(root, clock)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = repo.Close() })
@@ -70,6 +73,15 @@ func newProjectionFixtureMode(t *testing.T, mode string) projectionFixture {
 	require.NoError(t, os.WriteFile(filepath.Join(guest, "existing.txt"), []byte("guest\n"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(guest, "new.txt"), []byte("new\n"), 0600))
 	gws := gitstore.NewWorktreeStore(gr)
+	switch mode {
+	case "generated":
+		require.NoError(t, gitstore.RecordGeneratedPaths(native, []string{"AGENTS.md"}))
+		require.NoError(t, os.WriteFile(filepath.Join(native, "AGENTS.md"), []byte(landingDoc("host")), 0600))
+		require.NoError(t, os.WriteFile(filepath.Join(guest, "AGENTS.md"), []byte(landingDoc("commit")), 0600))
+		require.NoError(t, gws.Add(ctx, "AGENTS.md"))
+	case "deleted":
+		require.NoError(t, os.Remove(filepath.Join(guest, "existing.txt")))
+	}
 	require.NoError(t, gws.Add(ctx, "existing.txt"))
 	require.NoError(t, gws.Add(ctx, "new.txt"))
 	tip, err := gitstore.NewCommitStore(gr).CreateCommit(ctx, &model.Commit{AgentID: "test", Message: "test: guest"})
