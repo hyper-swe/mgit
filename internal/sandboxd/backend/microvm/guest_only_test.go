@@ -55,3 +55,22 @@ func TestSyncDryRunReportsKeptGuestChanges(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(f.staged, "made.txt"))
 	require.Equal(t, "draft", readStaged(t, f, "tracked.txt"))
 }
+
+func TestLandingSharesSyncLock(t *testing.T) {
+	f := newSyncFixture(t, map[string]string{"a": "original"})
+	sb := f.mgr.sandboxes[f.id]
+	called := false
+	err := f.mgr.WithSyncRecord(context.Background(), f.id, func(dir string) error {
+		called = true
+		require.Equal(t, filepath.Dir(f.staged), dir)
+		if sb.syncMu.TryLock() {
+			sb.syncMu.Unlock()
+			t.Fatal("publication did not hold sync lock")
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	require.True(t, called)
+	require.True(t, sb.syncMu.TryLock())
+	sb.syncMu.Unlock()
+}

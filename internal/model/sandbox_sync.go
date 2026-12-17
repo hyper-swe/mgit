@@ -170,3 +170,10 @@ type GuestViewReport struct {
 type GuestViewVerifier interface {
 	VerifyGuestView(ctx context.Context, sandboxID string) (*GuestViewReport, error)
 }
+
+// SyncRecordLocker serializes publication with sync. The callback receives
+// the host state directory, or "" for a sandbox without a live shared tree.
+// The service takes a task ID and the backend takes its resolved sandbox ID.
+type SyncRecordLocker interface {
+	WithSyncRecord(context.Context, string, func(string) error) error
+}

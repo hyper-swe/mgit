@@ -234,9 +234,17 @@ func RecordDelivery(stagedTree, stateDir string) error {
 // new, and the collision policy still protects anything the guest has since
 // created or modified.
 func LoadManifest(stateDir string) (Manifest, error) {
+	m, err := loadExisting(stateDir)
+	if m == nil && err == nil {
+		return Manifest{}, nil
+	}
+	return m, err
+}
+
+func loadExisting(stateDir string) (Manifest, error) {
 	data, err := os.ReadFile(filepath.Join(stateDir, manifestName)) //nolint:gosec // manager-owned state dir
 	if os.IsNotExist(err) {
-		return Manifest{}, nil
+		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("worktree sync: read delivery manifest: %w", err)
@@ -245,17 +253,40 @@ func LoadManifest(stateDir string) (Manifest, error) {
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, fmt.Errorf("worktree sync: parse delivery manifest: %w", err)
 	}
+	if out == nil {
+		return nil, fmt.Errorf("worktree sync: null delivery manifest")
+	}
 	return out, nil
+}
+
+// RecordLanding advances an existing record under the sandbox sync lock.
+// A missing record is not a failed delivery. Never create state on teardown.
+func RecordLanding(dir string, edit func(Manifest) error) error {
+	if dir == "" {
+		return nil
+	}
+	m, err := loadExisting(dir)
+	if err != nil || m == nil {
+		return err
+	}
+	if err := edit(m); err != nil {
+		return err
+	}
+	return writeManifest(dir, m)
 }
 
 // SaveManifest writes the delivery baseline atomically, so an interrupted
 // write cannot leave a half-parsed manifest that would misclassify every path.
 func SaveManifest(stateDir string, manifest Manifest) error {
-	data, err := json.Marshal(manifest)
-	if err != nil {
+	if err := os.MkdirAll(stateDir, 0700); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+	return writeManifest(stateDir, manifest)
+}
+
+func writeManifest(stateDir string, manifest Manifest) error {
+	data, err := json.Marshal(manifest)
+	if err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(stateDir, ".sync-manifest-*")

@@ -324,3 +324,42 @@ func (m *MergeStore) blobBytes(h plumbing.Hash) ([]byte, error) {
 	defer r.Close() //nolint:errcheck // read-only blob reader
 	return io.ReadAll(r)
 }
+
+// VisitLandedChanges reads only the committed changes, never a later native
+// tip or the materialized tree. A rename includes removal of the old path.
+func (m *MergeStore) VisitLandedChanges(ctx context.Context, hash string, visit func(string, model.FileDiffMode, []byte, bool)) error {
+	obj, err := m.commitObject(hash)
+	if err != nil {
+		return err
+	}
+	var before map[string]blobEntry
+	if len(obj.ParentHashes) > 0 {
+		before, err = m.commitFiles(obj.ParentHashes[0].String())
+		if err != nil {
+			return err
+		}
+	}
+	after, err := m.commitFiles(hash)
+	if err != nil {
+		return err
+	}
+	for path := range before {
+		if _, ok := after[path]; !ok {
+			visit(path, model.FileModeRegular, nil, true)
+		}
+	}
+	for path, entry := range after {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if prev, ok := before[path]; ok && prev == entry {
+			continue
+		}
+		data, err := m.blobBytes(entry.hash)
+		if err != nil {
+			return err
+		}
+		visit(path, diffModeFromGit(entry.mode), data, false)
+	}
+	return nil
+}

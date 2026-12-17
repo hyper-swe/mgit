@@ -8,7 +8,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/hyper-swe/mgit/internal/model"
 	"github.com/hyper-swe/mgit/internal/sandboxd/worktreesync"
+	gitstore "github.com/hyper-swe/mgit/internal/store/git"
 	"github.com/hyper-swe/mgit/internal/store/index"
 )
 
@@ -124,4 +126,40 @@ func TestLandingAdvancesGuestVersion(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A failed record save leaves the landing pending. If a native commit
+// intervenes, retry must record the guest version rather than native HEAD.
+func TestLandingRetryWithNewerNativeTip(t *testing.T) {
+	f := newProjectionFixture(t)
+	ctx := context.Background()
+	const task = "MGIT-317"
+	state := t.TempDir()
+	f.p.resolver = recordResolver{projectionResolver{f.native}, state}
+	require.NoError(t, f.idx.AddCommitToTask(ctx, task, f.base, "host-base", "test", 0))
+	require.NoError(t, f.idx.AppendTaskCommit(ctx, index.TaskCommitInsert{TaskID: task, CommitHash: f.tip, ContentHash: "verified", SandboxID: "sandbox", Position: 1, Origin: index.OriginLand}))
+	require.NoError(t, os.WriteFile(filepath.Join(state, "sync-manifest.json"), []byte("{"), 0600))
+	require.ErrorContains(t, f.p.FastForward(ctx, task, f.tip), "record landed changes")
+	rows, err := f.idx.GetContentSnapshot(ctx, task)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.Equal(t, index.AdmissionPending, rows[1].State)
+	landed, err := worktreesync.BuildManifest(f.native)
+	require.NoError(t, err)
+	require.Contains(t, landed, "new.txt")
+	repo, err := f.p.target(ctx, task)
+	require.NoError(t, err)
+	defer func() { _ = repo.Close() }()
+	require.NoError(t, os.WriteFile(filepath.Join(f.native, "new.txt"), []byte("native edit"), 0600))
+	require.NoError(t, gitstore.NewWorktreeStore(repo).Add(ctx, "new.txt"))
+	_, err = gitstore.NewCommitStore(repo).CreateCommit(ctx, &model.Commit{AgentID: "test", Message: "test: native change"})
+	require.NoError(t, err)
+	require.NoError(t, worktreesync.SaveManifest(state, worktreesync.Manifest{}))
+	require.NoError(t, f.p.Check(ctx, task))
+	got, err := worktreesync.LoadManifest(state)
+	require.NoError(t, err)
+	require.Equal(t, landed["new.txt"], got["new.txt"])
+	rows, err = f.idx.GetContentSnapshot(ctx, task)
+	require.NoError(t, err)
+	require.Equal(t, index.AdmissionDelivered, rows[1].State)
 }

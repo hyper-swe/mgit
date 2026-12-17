@@ -205,3 +205,24 @@ func (m *Manager) syncBeforeExec(ctx context.Context, sb *sandbox) error {
 		return fmt.Errorf("exec refused: could not sync the host worktree: %w", err)
 	}
 }
+
+// WithSyncRecord holds syncMu before publication takes the repository
+// lock. A host operation must not wait under that lock for a guest to settle.
+func (m *Manager) WithSyncRecord(ctx context.Context, id string, publish func(string) error) error {
+	m.mu.Lock()
+	sb := m.sandboxes[id]
+	running := sb != nil && sb.info.State == model.StateRunning && !sb.reviewLease
+	m.mu.Unlock()
+	if !running {
+		return publish("")
+	}
+	sb.syncMu.Lock()
+	defer sb.syncMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !HasStagedTree(sb.dir) {
+		return publish("")
+	}
+	return publish(sb.dir)
+}

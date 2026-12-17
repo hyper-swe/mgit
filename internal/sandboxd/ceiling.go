@@ -302,3 +302,11 @@ func (c *CeilingManager) ExportArtifact(ctx context.Context, id string,
 	}
 	return exporter.ExportArtifact(ctx, id, req)
 }
+
+// WithSyncRecord forwards the optional lock without allocating a VM slot.
+func (c *CeilingManager) WithSyncRecord(ctx context.Context, id string, publish func(string) error) error {
+	if locker, ok := c.inner.(model.SyncRecordLocker); ok {
+		return locker.WithSyncRecord(ctx, id, publish)
+	}
+	return publish("")
+}

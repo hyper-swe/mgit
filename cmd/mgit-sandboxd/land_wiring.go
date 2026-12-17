@@ -184,7 +184,7 @@ type guardedLandPersister struct {
 }
 
 func (p guardedLandPersister) Land(ctx context.Context, task string, pool []land.Object, commits []land.LandedCommit) error {
-	return p.projection.guard(func() error { return p.LandPersister.Land(ctx, task, pool, commits) })
+	return p.projection.guardPublication(ctx, task, func(ctx context.Context) error { return p.LandPersister.Land(ctx, task, pool, commits) })
 }
 
 type lockedProjection struct{ p *landProjection }

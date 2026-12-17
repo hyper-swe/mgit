@@ -345,3 +345,25 @@ func clearNonRegular(dst string) error {
 	}
 	return os.Remove(dst)
 }
+
+// RecordChange applies one verified guest commit entry to the in-memory
+// common version. Use the same hash domain as entryFor, including for links.
+func (m Manifest) RecordChange(path string, mode model.FileDiffMode, data []byte, deleted bool) {
+	if skipPath(path) {
+		return
+	}
+	if deleted {
+		delete(m, path)
+		return
+	}
+	perm := os.FileMode(0600)
+	switch mode {
+	case model.FileModeExecutable:
+		perm = 0700
+	case model.FileModeSymlink:
+		perm = os.ModeSymlink | 0777
+		data = append([]byte("symlink:"), data...)
+	}
+	sum := sha256.Sum256(data)
+	m[path] = Entry{Hash: hex.EncodeToString(sum[:]), Mode: perm}
+}
