@@ -1,4 +1,10 @@
-This release contains a security fix. We recommend that all users upgrade.
+Isolated reviews now use the planned evidence directory. Preparation rejects unsupported configurations. After upgrading, rebuild review images and recreate review maps with the new image digests.
+
+### Upgrading isolated reviews
+
+- libkrun: rebuild the base with `mgit sandbox base from`, or with `mgit sandbox base from <image>` for another image.
+- Firecracker: rebuild the root filesystem with the guest helper of this release, then register it with `mgit sandbox image add --name <name> --kernel <kernel> --rootfs <rootfs> --cmdline <args>`.
+- Then give each review map a new ID and the new image digest, and install it with `mgit sandbox review map install --file <map.json>`.
 
 ## mgit — a sandboxed, checkpointed working substrate for LLM coding agents
 
