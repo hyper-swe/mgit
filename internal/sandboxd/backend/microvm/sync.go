@@ -137,13 +137,14 @@ func refusalReport(err error) *model.WorktreeSyncReport {
 	if !errors.As(err, &conflict) {
 		return nil
 	}
-	return &model.WorktreeSyncReport{Refused: true, Conflicts: toConflicts(conflict.Conflicts)}
+	return &model.WorktreeSyncReport{Refused: true, GuestOnly: conflict.GuestOnly, Conflicts: toConflicts(conflict.Conflicts)}
 }
 
 // toReport converts the backend-independent sync result into the model shape
 // the service and every caller above it speak.
 func toReport(res worktreesync.Result) *model.WorktreeSyncReport {
 	return &model.WorktreeSyncReport{
+		GuestOnly:  res.GuestOnly,
 		Updated:    worktreesync.SortedPaths(res.Updated),
 		Deleted:    worktreesync.SortedPaths(res.Deleted),
 		Overridden: worktreesync.SortedPaths(res.Overridden),

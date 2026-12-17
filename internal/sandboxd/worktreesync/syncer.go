@@ -11,7 +11,7 @@ import (
 	"github.com/hyper-swe/mgit/internal/sandboxd/staging"
 )
 
-// manifestName is the per-sandbox record of what the host last DELIVERED,
+// manifestName is the per-sandbox record of the last version both sides had,
 // kept in the sandbox state dir so teardown's single RemoveAll reclaims it
 // (FR-17.19). It is host-only state: the guest never reads or writes it, and a
 // guest that misreports its own tree cannot alter it.
@@ -24,7 +24,8 @@ const stagedSubdir = "worktree-sync-candidate"
 // Result reports what a sync did — or, for a dry run, what it WOULD do — for
 // the caller and for the audit record.
 type Result struct {
-	Updated []string // paths delivered into the guest
+	GuestOnly []string // guest edits and additions preserved by sync
+	Updated   []string // paths delivered into the guest
 	// Entries are the staged host entries of every Updated path — the digest
 	// the guest must be able to read before the delivery is reported. The
 	// host-side read-back proves the bytes landed in the host's directory;
@@ -57,7 +58,10 @@ func (r Result) Changed() bool { return len(r.Updated) > 0 || len(r.Deleted) > 0
 // ConflictError is the refusal a blocked sync returns. It names every
 // conflicting path and its reason, because "conflict" alone gives a caller
 // nothing to act on. Refs: MGIT-71
-type ConflictError struct{ Conflicts []Conflict }
+type ConflictError struct {
+	Conflicts []Conflict
+	GuestOnly []string
+}
 
 func (e *ConflictError) Error() string {
 	paths := make([]string, 0, len(e.Conflicts))
@@ -65,7 +69,7 @@ func (e *ConflictError) Error() string {
 		paths = append(paths, fmt.Sprintf("%s (%s)", c.Path, c.Reason))
 	}
 	return fmt.Sprintf("%v: %d path(s) changed in the guest since delivery: %s; "+
-		"land the guest's work or re-run with --force to overwrite",
+		"Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences. Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one.",
 		ErrConflict, len(e.Conflicts), strings.Join(paths, ", "))
 }
 
@@ -125,7 +129,7 @@ func Sync(req Request) (Result, error) {
 
 	plan := Compute(delivered, host, guest)
 	if plan.Empty() {
-		return Result{Skipped: true, DryRun: req.DryRun}, nil
+		return Result{Skipped: true, DryRun: req.DryRun, GuestOnly: plan.GuestOnly}, nil
 	}
 	if req.Force {
 		plan = plan.Forced()
@@ -139,7 +143,7 @@ func Sync(req Request) (Result, error) {
 		return classify(plan, true), nil
 	}
 	if plan.Blocked() {
-		return Result{}, &ConflictError{Conflicts: plan.Conflicts}
+		return Result{}, &ConflictError{Conflicts: plan.Conflicts, GuestOnly: plan.GuestOnly}
 	}
 	if err := applyPlan(candidate, req.GuestTree, plan); err != nil {
 		return Result{}, err
@@ -189,7 +193,7 @@ func deliveredEntries(host Manifest, updated []string) Manifest {
 }
 
 // views gathers the three trees the collision policy compares: what the host
-// HAS now (the freshly staged candidate), what it last DELIVERED, and what the
+// HAS now (the freshly staged candidate), the last common version, and what the
 // GUEST currently has.
 func views(req Request, candidate string) (host, delivered, guest Manifest, err error) {
 	if host, err = BuildManifest(candidate); err != nil {
@@ -209,7 +213,7 @@ func views(req Request, candidate string) (host, delivered, guest Manifest, err 
 // two being confusable. Refs: MGIT-76
 func classify(plan Plan, dryRun bool) Result {
 	return Result{
-		Updated: plan.Update, Deleted: plan.Delete, Overridden: plan.Overridden(),
+		GuestOnly: plan.GuestOnly, Updated: plan.Update, Deleted: plan.Delete, Overridden: plan.Overridden(),
 		Conflicts: plan.Conflicts, Blocked: plan.Blocked(), DryRun: dryRun,
 	}
 }

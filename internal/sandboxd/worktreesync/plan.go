@@ -10,8 +10,8 @@
 // crosses therefore goes through internal/sandboxd/staging's invariants,
 // enforced host-side before the guest can act on them.
 //
-// WHAT THIS PACKAGE DECIDES. Given three views of the tree — what the host
-// last DELIVERED, what the host HAS now, and what the GUEST currently has —
+// WHAT THIS PACKAGE DECIDES. Given three views of the tree — the last version
+// both sides had, what the host HAS now, and what the GUEST currently has —
 // it computes which paths may be updated, which deleted, and which are
 // conflicts. That decision is backend-independent; only applying it differs
 // (a host-side directory write where the guest's worktree is a shared host
@@ -85,12 +85,16 @@ type Plan struct {
 	// are still listed — the overwritten paths belong in the audit record.
 	Conflicts []Conflict
 
-	forced bool
+	// GuestOnly names kept guest files, not work to apply.
+	GuestOnly []string
+	// reconcile advances the record even if nothing needs copying.
+	reconcile bool
+	forced    bool
 }
 
 // Empty reports whether there is nothing to do.
 func (p Plan) Empty() bool {
-	return len(p.Update) == 0 && len(p.Delete) == 0 && len(p.Conflicts) == 0
+	return !p.reconcile && len(p.Update) == 0 && len(p.Delete) == 0 && len(p.Conflicts) == 0
 }
 
 // Blocked reports whether conflicts prevent this plan from being applied. A
@@ -116,7 +120,7 @@ func (p Plan) Overridden() []string {
 // (deletes stay deletes), keeping the conflict list for the audit record.
 func (p Plan) Forced() Plan {
 	out := Plan{Update: append([]string(nil), p.Update...), Delete: append([]string(nil), p.Delete...),
-		Conflicts: p.Conflicts, forced: true}
+		Conflicts: p.Conflicts, GuestOnly: p.GuestOnly, reconcile: p.reconcile, forced: true}
 	for _, c := range p.Conflicts {
 		// A conflict is an update unless the host no longer has the path, in
 		// which case honoring the host means deleting it. Refs: MGIT-167
@@ -131,45 +135,55 @@ func (p Plan) Forced() Plan {
 	return out
 }
 
-// Compute classifies every path across the three views and returns the plan.
-//
-// The classification IS the collision policy (ADR-011):
-//
-//   - host changed, guest untouched  -> update (the capability being added)
-//   - host changed, guest modified   -> CONFLICT (never clobber un-landed work)
-//   - host deleted, guest untouched  -> delete
-//   - host deleted, guest modified   -> CONFLICT (deletion is as destructive)
-//   - host added, absent in guest    -> update
-//   - host added, guest has the name -> CONFLICT
-//   - guest-created, host never had  -> UNTOUCHED, always
-//   - host unchanged                 -> nothing, whatever the guest did
-//
-// The last two matter most. "Guest-created is untouched" is what keeps
-// node_modules and build caches alive across syncs — a naive tree match would
-// delete them every round. "Host unchanged is nothing" is what makes an
-// automatic pre-exec sync affordable, and it means the guest may edit its copy
-// freely without ever colliding with a sync that carries no host change.
-// Refs: MGIT-71, ADR-011
+// sameVersion compares tracked content, not local read/write permissions.
+// Links carry a digest of their target text. Check type separately because
+// a regular file can contain the exact bytes used to hash a link.
+func sameVersion(a, b Entry) bool {
+	if a.Mode.Type() != b.Mode.Type() || a.Hash != b.Hash {
+		return false
+	}
+	return a.Mode.IsRegular() && a.Mode&0100 == b.Mode&0100 || a.Mode.Type() == fs.ModeSymlink
+}
+
+// Compute compares each side with the last version both had. A host
+// change can overwrite an untouched guest copy, but not a divergent edit.
+// Equal independent changes need only a record update. Refs: ADR-011
 func Compute(delivered, host, guest Manifest) Plan {
 	var plan Plan
-	for path, hostEntry := range host {
+	for path, h := range host {
 		if skipPath(path) {
 			continue
 		}
-		deliveredEntry, wasDelivered := delivered[path]
-		if wasDelivered && deliveredEntry == hostEntry {
-			continue // the host has not changed this path; nothing to carry
+		d, known := delivered[path]
+		g, present := guest[path]
+		if known && d == h {
+			continue
 		}
-		guestEntry, inGuest := guest[path]
 		switch {
-		case !wasDelivered && inGuest:
-			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonCreatedInGuest})
-		case wasDelivered && inGuest && guestEntry != deliveredEntry:
-			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonModifiedInGuest})
-		default:
+		case !present || (known && sameVersion(g, d)):
 			plan.Update = append(plan.Update, path)
+		case sameVersion(h, g):
+			plan.reconcile = true
+		case known && sameVersion(h, d):
+			// Publication changed only host permissions. Keep the guest edit.
+			continue
+		case !known:
+			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonCreatedInGuest})
+		default:
+			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonModifiedInGuest})
 		}
 	}
+	for path, g := range guest {
+		if skipPath(path) {
+			continue
+		}
+		h, onHost := host[path]
+		d, known := delivered[path]
+		if (!onHost && !known) || (known && onHost && sameVersion(h, d) && !sameVersion(g, d)) {
+			plan.GuestOnly = append(plan.GuestOnly, path)
+		}
+	}
+	sort.Strings(plan.GuestOnly)
 	plan.appendDeletes(delivered, host, guest)
 	sort.Strings(plan.Update)
 	sort.Strings(plan.Delete)
@@ -191,8 +205,8 @@ func (p *Plan) appendDeletes(delivered, host, guest Manifest) {
 		guestEntry, inGuest := guest[path]
 		switch {
 		case !inGuest:
-			continue // already gone in the guest too
-		case guestEntry != deliveredEntry:
+			p.reconcile = true // forget the old identity before a guest recreation
+		case !sameVersion(guestEntry, deliveredEntry):
 			p.Conflicts = append(p.Conflicts, Conflict{Path: path, Reason: ReasonModifiedInGuest, HostAbsent: true})
 		default:
 			p.Delete = append(p.Delete, path)

@@ -94,6 +94,15 @@ func writeSyncReport(w io.Writer, task string, report *model.WorktreeSyncReport)
 	if report == nil {
 		report = &model.WorktreeSyncReport{}
 	}
+	if len(report.GuestOnly) > 0 {
+		_, _ = fmt.Fprintf(w, "Kept in the guest only (%d):\n", reportTotal(report.GuestOnlyTotal, len(report.GuestOnly)))
+		for _, path := range report.GuestOnly {
+			_, _ = fmt.Fprintf(w, "  %q\n", path)
+		}
+		if report.Skipped {
+			writeSyncTruncation(w, report)
+		}
+	}
 	switch {
 	case report.Skipped && report.Detail != "":
 		_, _ = fmt.Fprintf(w, "Nothing to sync for task %s: %s\n", task, report.Detail)
@@ -232,5 +241,5 @@ func writeSyncConflicts(w io.Writer, report *model.WorktreeSyncReport) {
 		return
 	}
 	_, _ = fmt.Fprintln(w,
-		"  land the guest's work, or re-run with --force to overwrite it (every overwritten path is reported)")
+		"  Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences. Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one.")
 }
