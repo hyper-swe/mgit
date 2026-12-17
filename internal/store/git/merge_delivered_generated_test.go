@@ -70,3 +70,25 @@ func TestFastForwardDelivered_GeneratedDocDrift(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifyDeliveredGeneratedBlock(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	tip := createCommitWithFile(t, repo, "AGENTS.md", docOutside+docOldBlock, "HSWE-452")
+	const branch = "task/HSWE-452"
+	require.NoError(t, NewBranchStore(repo).CreateBranch(ctx, &model.Branch{Name: branch, HeadCommit: tip}))
+	native := t.TempDir()
+	require.NoError(t, NewWorktreeStore(repo).WriteWorktreeMarker(native, branch, "HSWE-452"))
+	linked, err := OpenLinked(native, repo.MgitDir(), branch, repo.clock)
+	require.NoError(t, err)
+	defer func() { _ = linked.Close() }()
+	verify := func(text string) error {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(native, "AGENTS.md"), []byte(text), 0600))
+		return NewMergeStore(linked).VerifyDelivered(ctx, tip)
+	}
+	require.ErrorContains(t, verify(docOutside+docNewBlock), "mismatch at AGENTS.md")
+	require.NoError(t, RecordGeneratedPaths(native, []string{"AGENTS.md"}))
+	require.ErrorContains(t, verify(docOutside+"extra\n"+docNewBlock), "mismatch at AGENTS.md")
+	require.NoError(t, verify(docOutside+docNewBlock))
+}
