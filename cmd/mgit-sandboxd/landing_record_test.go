@@ -158,7 +158,11 @@ func TestLandingRetryWithNewerNativeTip(t *testing.T) {
 	require.NoError(t, f.p.Check(ctx, task))
 	got, err := worktreesync.LoadManifest(state)
 	require.NoError(t, err)
+	// An empty record means no known delivery. Restore both the addition
+	// and the change to a path already present in the guest commit's parent.
 	require.Equal(t, landed["new.txt"], got["new.txt"])
+	require.Contains(t, landed, "existing.txt")
+	require.Equal(t, landed["existing.txt"], got["existing.txt"])
 	rows, err = f.idx.GetContentSnapshot(ctx, task)
 	require.NoError(t, err)
 	require.Equal(t, index.AdmissionDelivered, rows[1].State)
