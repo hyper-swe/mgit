@@ -20,10 +20,10 @@ const releaseSummary = "Isolated reviews now use the planned evidence directory.
 	"and recreate review maps with the new image digests."
 
 // upgradeHeading opens the steps that only users of isolated reviews need;
-// behaviourHeading opens what a script that rolls back by hash must know.
+// behaviorHeading opens what a script that rolls back by hash must know.
 const (
-	upgradeHeading   = "### Upgrading isolated reviews"
-	behaviourHeading = "### Changed behaviour"
+	upgradeHeading  = "### Upgrading isolated reviews"
+	behaviorHeading = "### Changed behavior"
 )
 
 // renderForTag renders one templated value of the release config the way
@@ -71,7 +71,7 @@ func changelogDisable(t *testing.T, cfg string) string {
 
 // For v0.8.5 the published notes are the header with no generated commit list,
 // and the header opens with the summary, the upgrade steps and the changed
-// behaviour. Another tag gets none of it.
+// behavior. Another tag gets none of it.
 func TestReleaseNotes_V085OpensWithItsSummaryAndHasNoCommitList(t *testing.T) {
 	cfg := readRepoFile(t, ".goreleaser.yaml")
 	header, disable := headerBlock(t, cfg), changelogDisable(t, cfg)
@@ -82,7 +82,7 @@ func TestReleaseNotes_V085OpensWithItsSummaryAndHasNoCommitList(t *testing.T) {
 		"the v0.8.5 header must open with the summary, then the upgrade steps")
 	for _, command := range []string{
 		"`mgit sandbox base from`", "`mgit sandbox image add ", "`mgit sandbox review map install --file <map.json>`",
-		behaviourHeading + "\n\n`mgit rollback <hash>` now returns the task to that step", "`mgit rollback --task-id <id>`",
+		behaviorHeading + "\n\n`mgit rollback <hash>` now returns the task to that step", "`mgit rollback --task-id <id>`",
 	} {
 		assert.Contains(t, lead, command)
 	}
@@ -93,7 +93,7 @@ func TestReleaseNotes_V085OpensWithItsSummaryAndHasNoCommitList(t *testing.T) {
 	assert.True(t, strings.HasPrefix(later, "## mgit"), "a later header starts as before")
 	assert.NotContains(t, later, releaseSummary)
 	assert.NotContains(t, later, upgradeHeading)
-	assert.NotContains(t, later, behaviourHeading)
+	assert.NotContains(t, later, behaviorHeading)
 	assert.NotEqual(t, "true", renderForTag(t, disable, "v0.8.6"), "a later release keeps its commit list")
 }
 

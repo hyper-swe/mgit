@@ -202,7 +202,8 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 	if err != nil || seal.ExitCode != 0 {
 		_ = g.Close(ctx)
 		detail := "the lease could not be sealed in the guest"
-		if err == nil && seal.ExitCode == 2 && bytes.HasPrefix(seal.Stderr, []byte("flag provided but not defined: -readonly-mount\n")) {
+		switch {
+		case err == nil && seal.ExitCode == 2 && bytes.HasPrefix(seal.Stderr, []byte("flag provided but not defined: -readonly-mount\n")):
 			detail = "the guest image has an older helper. "
 			if s.Backend == model.BackendKVM {
 				detail += "Rebuild the root filesystem with the current guest helper and register it with `mgit sandbox image add --name <name> --kernel <kernel> --rootfs <rootfs> --cmdline <args>`. "
@@ -210,9 +211,9 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 				detail += "Rebuild the base with the installed mgit: `mgit sandbox base from` for the default or `mgit sandbox base from <image>` for another image. "
 			}
 			detail += "Recreate the review maps for the new image digest."
-		} else if err == nil {
+		case err == nil:
 			detail += ": " + clip(seal.Stderr, 300) // the seal's own words; they name no bundle content
-		} else {
+		default:
 			detail += ": " + clip([]byte(err.Error()), 300) // the launch or transport error, which was dropped
 		}
 		return nil, refuse(reviewprep.CodePolicyUnenforcable, detail)
