@@ -182,7 +182,7 @@ func TestSyncNamedDivergenceAndRemedy(t *testing.T) {
 	require.ErrorIs(t, err, ErrConflict)
 	var conflict *ConflictError
 	require.ErrorAs(t, err, &conflict)
-	var paths []string
+	paths := make([]string, 0, len(conflict.Conflicts))
 	for _, c := range conflict.Conflicts {
 		paths = append(paths, c.Path)
 		require.ErrorContains(t, err, c.Path)

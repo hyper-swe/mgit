@@ -81,6 +81,9 @@ func TestLandingAdvancesGuestVersion(t *testing.T) {
 			require.NotContains(t, common, "unrelated.txt")
 
 			req := worktreesync.Request{WorktreePath: f.native, PrivateStorePath: store, GuestTree: guest, StateDir: state}
+			guestRoot, err := os.OpenRoot(guest)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, guestRoot.Close()) }()
 			switch action {
 			case "generated":
 				require.Contains(t, committed, "AGENTS.md")
@@ -88,7 +91,7 @@ func TestLandingAdvancesGuestVersion(t *testing.T) {
 				result, err := worktreesync.Sync(req)
 				require.NoError(t, err)
 				require.Contains(t, result.Updated, "AGENTS.md")
-				data, err := os.ReadFile(filepath.Join(guest, "AGENTS.md"))
+				data, err := guestRoot.ReadFile("AGENTS.md")
 				require.NoError(t, err)
 				require.Equal(t, landingDoc("host"), string(data))
 				return
@@ -98,7 +101,7 @@ func TestLandingAdvancesGuestVersion(t *testing.T) {
 				put(guest, "existing.txt", "base\n")
 				_, err := worktreesync.Sync(req)
 				require.NoError(t, err)
-				data, err := os.ReadFile(filepath.Join(guest, "existing.txt"))
+				data, err := guestRoot.ReadFile("existing.txt")
 				require.NoError(t, err)
 				require.Equal(t, "base\n", string(data))
 				return
@@ -117,7 +120,7 @@ func TestLandingAdvancesGuestVersion(t *testing.T) {
 				require.NoError(t, err)
 				require.FileExists(t, filepath.Join(guest, "unrelated.txt"))
 			}
-			data, err := os.ReadFile(filepath.Join(guest, "existing.txt"))
+			data, err := guestRoot.ReadFile("existing.txt")
 			require.NoError(t, err)
 			if action == "host" {
 				require.Equal(t, "host edit", string(data))
