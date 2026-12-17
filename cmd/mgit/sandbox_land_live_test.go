@@ -155,6 +155,9 @@ func liveLandScenario(t *testing.T, hostSync bool) {
 		// No guest-side writes: only the actual sync can supply these bytes.
 		guestScript = "test \"$(cat src/existing.txt)\" = 'guest changed existing'; test \"$(cat src/new.txt)\" = 'guest created source'; test \"$(cat docs/new.txt)\" = 'guest created documentation'; "
 	}
+	if !hostSync {
+		guestScript += "chmod 755 src/new.txt; "
+	}
 	guest := liveLandCommand(t, native, cli, "sandbox", "exec", "--task-id", task, "--timeout", "90s", "--", "sh", "-ec",
 		guestScript+"mgit add -- src/existing.txt src/new.txt docs/new.txt; mgit commit --task-id MGIT-317 --agent-id land-regression -m 'test: guest native delivery' --json")
 	liveLandSnapshot(t, "after guest commit, before host log: root", root)
@@ -176,6 +179,21 @@ func liveLandScenario(t *testing.T, hostSync bool) {
 			t.Errorf("land succeeded (%s), but attested guest commit %s is missing from native %s: got %q, want %q",
 				strings.TrimSpace(land), committedID, path, got[path], expected)
 		}
+	}
+
+	// Wait for publication above, not just the guest command's exit.
+	if !hostSync {
+		check := func(script string) {
+			t.Helper()
+			liveLandCommand(t, native, cli, "sandbox", "exec", "--task-id", task, "--timeout", "90s", "--", "sh", "-ec", script)
+		}
+		for range 2 {
+			check(`test -x src/new.txt; test "$(cat src/new.txt)" = 'guest created source'; test "$(cat src/existing.txt)" = 'guest changed existing'`)
+		}
+		if err := os.WriteFile(filepath.Join(native, "src", "new.txt"), []byte("host follow-up"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check(`test -x src/new.txt; test "$(cat src/new.txt)" = 'host follow-up'`)
 	}
 
 	if hostSync {
