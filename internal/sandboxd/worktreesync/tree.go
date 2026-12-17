@@ -359,14 +359,13 @@ func (m Manifest) RecordChange(path string, mode model.FileDiffMode, data []byte
 	m[path] = committedEntry(mode, data)
 }
 
-// MatchesChange checks a committed change against the existing record,
-// without promising that the guest received anything new.
-func (m Manifest) MatchesChange(path string, mode model.FileDiffMode, data []byte, deleted bool) bool {
-	entry, exists := m[path]
-	if deleted {
-		return !exists
-	}
-	return exists && sameVersion(entry, committedEntry(mode, data))
+// CanReplay permits a pending change to advance its parent version. An
+// absent entry carries no known delivery, including after record recovery.
+// Keep every other version: it may already be the landed version or a
+// subsequent sync, even if the host has since committed another change.
+func (m Manifest) CanReplay(path string, mode model.FileDiffMode, data []byte, parentExists bool) bool {
+	entry, known := m[path]
+	return !known || (parentExists && sameVersion(entry, committedEntry(mode, data)))
 }
 
 func committedEntry(mode model.FileDiffMode, data []byte) Entry {

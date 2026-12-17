@@ -325,27 +325,20 @@ func (m *MergeStore) blobBytes(h plumbing.Hash) ([]byte, error) {
 	return io.ReadAll(r)
 }
 
-// VisitLandedChanges reads only the committed changes, never a later native
-// tip or the materialized tree. A rename includes removal of the old path.
-func (m *MergeStore) VisitLandedChanges(ctx context.Context, hash string, visit func(string, model.FileDiffMode, []byte, bool)) error {
+// ParentCheck decides whether to replay a change given its first-parent
+// entry. A missing entry is distinct from an empty file.
+type ParentCheck func(path string, mode model.FileDiffMode, data []byte, exists bool) bool
+
+// VisitLandedChanges reads only committed entries. A rename includes removal
+// of the old path. Normal publication needs no parent blob reads.
+func (m *MergeStore) VisitLandedChanges(ctx context.Context, hash string, accept ParentCheck, visit func(string, model.FileDiffMode, []byte, bool)) error {
 	obj, err := m.commitObject(hash)
 	if err != nil {
 		return err
 	}
-	var parent string
-	if len(obj.ParentHashes) > 0 {
-		parent = obj.ParentHashes[0].String()
-	}
-	return m.VisitCommittedDelta(ctx, parent, hash, visit)
-}
-
-// VisitCommittedDelta compares immutable trees. An empty base denotes the
-// empty tree. Deletions are distinct from files containing zero bytes.
-func (m *MergeStore) VisitCommittedDelta(ctx context.Context, base, hash string, visit func(string, model.FileDiffMode, []byte, bool)) error {
 	var before map[string]blobEntry
-	var err error
-	if base != "" {
-		before, err = m.commitFiles(base)
+	if len(obj.ParentHashes) > 0 {
+		before, err = m.commitFiles(obj.ParentHashes[0].String())
 		if err != nil {
 			return err
 		}
@@ -354,23 +347,49 @@ func (m *MergeStore) VisitCommittedDelta(ctx context.Context, base, hash string,
 	if err != nil {
 		return err
 	}
-	for path := range before {
-		if _, ok := after[path]; !ok {
-			visit(path, model.FileModeRegular, nil, true)
-		}
-	}
-	for path, entry := range after {
+	apply := func(path string, next blobEntry, deleted bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if prev, ok := before[path]; ok && prev == entry {
-			continue
+		prev, exists := before[path]
+		if !deleted && exists && prev == next {
+			return nil
 		}
-		data, err := m.blobBytes(entry.hash)
+		if accept != nil {
+			var data []byte
+			if exists {
+				prior, readErr := m.blobBytes(prev.hash)
+				if readErr != nil {
+					return readErr
+				}
+				data = prior
+			}
+			if !accept(path, diffModeFromGit(prev.mode), data, exists) {
+				return nil
+			}
+		}
+		if deleted {
+			visit(path, model.FileModeRegular, nil, true)
+			return nil
+		}
+		data, err := m.blobBytes(next.hash)
 		if err != nil {
 			return err
 		}
-		visit(path, diffModeFromGit(entry.mode), data, false)
+		visit(path, diffModeFromGit(next.mode), data, false)
+		return nil
+	}
+	for path := range before {
+		if _, ok := after[path]; !ok {
+			if err := apply(path, blobEntry{}, true); err != nil {
+				return err
+			}
+		}
+	}
+	for path, entry := range after {
+		if err := apply(path, entry, false); err != nil {
+			return err
+		}
 	}
 	return nil
 }
