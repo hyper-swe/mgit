@@ -330,7 +330,7 @@ func (m *MergeStore) blobBytes(h plumbing.Hash) ([]byte, error) {
 type ParentCheck func(path string, mode model.FileDiffMode, data []byte, exists bool) bool
 
 // VisitLandedChanges reads only committed entries. A rename includes removal
-// of the old path. Normal publication needs no parent blob reads.
+// of the old path. The parent check runs before recording each change.
 func (m *MergeStore) VisitLandedChanges(ctx context.Context, hash string, accept ParentCheck, visit func(string, model.FileDiffMode, []byte, bool)) error {
 	obj, err := m.commitObject(hash)
 	if err != nil {

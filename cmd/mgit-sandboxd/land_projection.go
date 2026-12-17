@@ -171,18 +171,14 @@ func (p *landProjection) publish(ctx context.Context, repo *gitstore.Repository,
 		}
 		err = worktreesync.RecordLanding(dir, func(common worktreesync.Manifest) error {
 			store := gitstore.NewMergeStore(repo)
-			// Native HEAD may be ahead of the last successful sync. On
-			// replay, compare the record with each guest commit's parent,
-			// never with a later native revision that may not be delivered.
-			var acceptParent gitstore.ParentCheck
-			if delivered[len(delivered)-1].CommitHash != tip {
-				acceptParent = common.CanReplay
-			}
+			// A first publication advances an absent record or a matching
+			// guest parent. Keep any other version: even with unchanged
+			// HEAD, a sync may already have delivered uncommitted edits.
 			for _, r := range delivered {
 				if r.SandboxID != nil && *r.SandboxID != info.ID {
 					continue
 				}
-				if err := store.VisitLandedChanges(ctx, r.CommitHash, acceptParent, common.RecordChange); err != nil {
+				if err := store.VisitLandedChanges(ctx, r.CommitHash, common.CanReplay, common.RecordChange); err != nil {
 					return err
 				}
 			}
