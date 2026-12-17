@@ -1,7 +1,8 @@
 # The 0.8.5 changelog and release notes
 
-1. For the tag v0.8.5 the release body opens with the summary and the steps for
-   users of isolated reviews, followed by the usual header, with no commit list.
+1. For the tag v0.8.5 the release body opens with the summary, the steps for
+   users of isolated reviews and the changed meaning of `mgit rollback` with a
+   commit hash, followed by the usual header, with no commit list.
    A later tag keeps the list and does not carry them. —
    `TestReleaseNotes_V085OpensWithItsSummaryAndHasNoCommitList`
 2. The whole v0.8.5 body can be read before the tag in

@@ -6,6 +6,10 @@ Isolated reviews now use the planned evidence directory. Preparation rejects uns
 - Firecracker: rebuild the root filesystem with the guest helper of this release, then register it with `mgit sandbox image add --name <name> --kernel <kernel> --rootfs <rootfs> --cmdline <args>`.
 - Then give each review map a new ID and the new image digest, and install it with `mgit sandbox review map install --file <map.json>`.
 
+### Changed behaviour
+
+`mgit rollback <hash>` now returns the task to that step: it undoes only the later steps and keeps the named one. Before, the whole task was undone. To undo a whole task, use `mgit rollback --task-id <id>` without a hash.
+
 ## mgit — a sandboxed, checkpointed working substrate for LLM coding agents
 
 mgit gives a coding agent two things together: **containment** — its untrusted code (npm/pip installs, builds, tests) runs in a disposable per-task microVM, not on your machine — and a **checkpointed working substrate** — every step is a task-tagged micro-commit in an isolated `.mgit` store that never touches your real `.git`, so you review and land only the squashed result.
