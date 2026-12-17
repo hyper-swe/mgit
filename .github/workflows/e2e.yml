@@ -10,7 +10,7 @@ name: e2e
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     # Documentation and the board reach no e2e job — the jobs build cmd/, run
     # scripts/e2e, scripts/sandbox-image and scripts/ci, and goreleaser — so a
     # push or pull request touching only these files skips the matrix: 13 of
@@ -27,7 +27,7 @@ on:
   # Every pull request, whatever its base: a PR stacked on a feature branch
   # got no checks at all while this read `branches: [main]`, and the evidence
   # the merge rule requires lived in hand-dispatched run ids nobody running
-  # `gh pr checks` would see (MGIT-200). Pushes stay filtered to main.
+  # `gh pr checks` would see (MGIT-200). Pushes run on main and on release branches.
   pull_request:
     # `edited` too: a retargeted pull request's refreshed test-merge is an
     # edited event, and must be checked like a push.

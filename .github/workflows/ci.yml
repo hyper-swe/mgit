@@ -2,11 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   # Every pull request, whatever its base: a PR stacked on a feature branch
   # got no checks at all while this read `branches: [main]`, and the evidence
   # the merge rule requires lived in hand-dispatched run ids nobody running
-  # `gh pr checks` would see (MGIT-200). Pushes stay filtered to main.
+  # `gh pr checks` would see (MGIT-200). Pushes run on main and on release branches.
   pull_request:
     # `edited` too: a retargeted pull request's refreshed test-merge is an
     # edited event, and must be checked like a push.

@@ -10,6 +10,9 @@ are the ones expected to fail.
 
 ## After
 
+The tests and the file named in items 1 and 2 are those of the tag v0.8.3. They
+now check the v0.8.4 text, under names that say so.
+
 1. For the tag v0.8.3 the release body opens with two sentences about this
    release, followed by the usual header, with no commit list. A later tag keeps
    the list and does not carry them. —
