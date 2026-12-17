@@ -31,13 +31,14 @@ func sandboxSyncCmd(connect connectFunc) *cobra.Command {
 		Long: "Propagate host worktree changes into a task's running sandbox.\n\n" +
 			"An unchanged worktree is a genuine no-op — for paths the guest edited too:\n" +
 			"a path only the guest changed is KEPT, because a sync carries host changes\n" +
-			"and this one carries none. A path both sides changed since delivery is a\n" +
+			"and this one carries none. A path both sides changed differently is a\n" +
 			"CONFLICT: the sync is refused entirely and every conflicting path is named.\n" +
 			"--force overwrites those and reports each one destroyed. To discard an edit\n" +
-			"only the guest made, change that path on the host (a re-save counts) and\n" +
+			"only the guest made, change the host content and\n" +
 			"sync — it is then a conflict --force overwrites — or `mgit sandbox remove\n" +
 			"<task> --force` and relaunch to re-deliver everything. --dry-run reports\n" +
-			"the same classification without touching the guest.\n\n" +
+			"the same classification without touching the guest. Matching changes\n" +
+			"need no copy. The guest_only list names additions and edits kept in the guest.\n\n" +
 			"Not every backend can do this: a sandbox whose worktree was delivered as a\n" +
 			"launch-time image must be re-launched to pick up host changes, and says so\n" +
 			"rather than reporting a sync that did not happen.",
