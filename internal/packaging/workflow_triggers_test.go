@@ -18,7 +18,7 @@ func TestWorkflows_PullRequestsAreCheckedAgainstEveryBase(t *testing.T) {
 			cfg := readRepoFile(t, wf)
 			assert.False(t, pullRequestFiltersBranches(cfg),
 				"%s: `pull_request:` must not carry a `branches:` filter — a PR against a feature branch gets no checks otherwise", wf)
-			assert.Contains(t, cfg, "push:\n    branches: [main]", "%s: pushes stay filtered to main", wf)
+			assert.Contains(t, cfg, "push:\n    branches: [main, \"release/**\"]", "%s: pushes run on main and on release branches only", wf)
 		})
 	}
 }
