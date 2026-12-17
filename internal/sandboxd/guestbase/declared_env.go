@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -66,11 +64,7 @@ func writeDeclaredEnv(destDir, declaredPath string) error {
 	if body == "" {
 		return nil
 	}
-	full := filepath.Join(destDir, filepath.FromSlash(declaredEnvFile))
-	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
-		return fmt.Errorf("guest base: create %s: %w", filepath.Dir(full), err)
-	}
-	if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
+	if err := WriteFile(destDir, declaredEnvFile, strings.NewReader(body), 0o600); err != nil {
 		return fmt.Errorf("guest base: write %s: %w", declaredEnvFile, err)
 	}
 	return nil

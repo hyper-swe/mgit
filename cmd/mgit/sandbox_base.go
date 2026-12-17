@@ -556,7 +556,7 @@ func refuseInRepoBaseTree(baseDir, hostRoot string) error {
 // needs. Refs: FR-17.3, MGIT-61.15
 func ensureGuestMountDirs(baseDir string) error {
 	for _, d := range guestBaseMountDirs {
-		if err := os.MkdirAll(filepath.Join(baseDir, d), 0o755); err != nil { //nolint:gosec // guest mount points must be world-traversable, as in any rootfs
+		if err := guestbase.MakeDir(baseDir, d, 0o755); err != nil {
 			return fmt.Errorf("guest base: create mount point /%s: %w", d, err)
 		}
 	}

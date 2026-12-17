@@ -92,38 +92,46 @@ func resolveGuestBinaries(explicitDir, exePath string) guestBinarySource {
 // a test can prove the fallback did NOT fire.
 func injectGuestBinariesWith(baseDir string, src guestBinarySource, build func(pkg, out string) error) error {
 	targets := []struct{ name, pkg, dest string }{
-		{name: "mgit-guest", pkg: "./cmd/mgit-guest", dest: filepath.Join("sbin", "mgit-guest")},
-		{name: "mgit", pkg: "./cmd/mgit", dest: filepath.Join("bin", "mgit")},
+		{name: "mgit-guest", pkg: "./cmd/mgit-guest", dest: "sbin/mgit-guest"},
+		{name: "mgit", pkg: "./cmd/mgit", dest: "bin/mgit"},
 	}
-	for _, tgt := range targets {
-		out := filepath.Join(baseDir, tgt.dest)
-		if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
+	// A source build writes where it is told and follows any link there, so it
+	// builds outside the tree and the result is installed like any other.
+	var built string
+	if src.dir == "" {
+		tmp, err := os.MkdirTemp("", "mgit-guest-build-*")
+		if err != nil {
 			return fmt.Errorf("guest base: %w", err)
 		}
-		if src.dir != "" {
-			if err := copyGuestBinary(filepath.Join(src.dir, tgt.name), out); err != nil {
-				return err
+		defer func() { _ = os.RemoveAll(tmp) }()
+		built = tmp
+	}
+	for _, tgt := range targets {
+		from := filepath.Join(src.dir, tgt.name)
+		if src.dir == "" {
+			from = filepath.Join(built, tgt.name)
+			if err := build(tgt.pkg, from); err != nil {
+				return fmt.Errorf("guest base: %w\n\n%s", err, missingGuestPairAdvice(src.exePath))
 			}
-			continue
 		}
-		if err := build(tgt.pkg, out); err != nil {
-			return fmt.Errorf("guest base: %w\n\n%s", err, missingGuestPairAdvice(src.exePath))
+		if err := copyGuestBinary(from, baseDir, tgt.dest); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// copyGuestBinary installs an operator-supplied guest binary into the tree,
-// executable. It is the path that works without a Go toolchain or the mgit
-// source — a host install carries neither.
-func copyGuestBinary(src, dst string) error {
-	data, err := os.ReadFile(src) //nolint:gosec // operator-supplied path
+// copyGuestBinary installs a guest binary into the tree at dest, executable.
+// Whatever the image had there is replaced, and nothing outside the tree is
+// written. Refs: HSWE-47.17
+func copyGuestBinary(src, baseDir, dest string) error {
+	f, err := os.Open(src) //nolint:gosec // operator-supplied path, or our own build
 	if err != nil {
 		return fmt.Errorf("base set: read guest binary %s: %w", src, err)
 	}
-	//nolint:gosec // the guest supervisor and CLI must be executable
-	if err := os.WriteFile(dst, data, 0o755); err != nil {
-		return fmt.Errorf("base set: install %s: %w", dst, err)
+	defer func() { _ = f.Close() }()
+	if err := guestbase.WriteFile(baseDir, dest, f, 0o755); err != nil {
+		return fmt.Errorf("base set: install %s in %s: %w", dest, baseDir, err)
 	}
 	return nil
 }

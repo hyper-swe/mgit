@@ -35,6 +35,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `golang.org/x/text` v0.44.0, `golang.org/x/sync` v0.25.0 and
   `golang.org/x/mod` v0.42.0.
 
+## [0.8.4] - 2026-12-17
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
+This release contains a security fix. We recommend that all users upgrade.
+
+### Changed
+
+- mgit is built with Go 1.26.12 and updated `golang.org/x` modules.
+- On Windows, `mgit sandbox base from` says at once that the sandbox is not
+  available there. Before, it downloaded the image first and then failed.
+
 ## [0.8.3] - 2026-12-09
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and
