@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.4] - 2026-12-18
+## [0.8.4] - 2026-12-17
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and
 vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
