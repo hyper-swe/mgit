@@ -70,6 +70,18 @@ func (s *Service) PrepareReview(_ context.Context, a controlproto.ReviewPrepareA
 	if err != nil {
 		return nil, err
 	}
+	// Reject plans the current daemon cannot deliver. Run still checks the
+	// actual guest and bindings because capabilities can change after prepare.
+	rn := s.runner
+	if rn == nil {
+		return nil, reviewprep.Refuse(reviewprep.CodeProfileUnavailable, "this daemon has no review guest backend")
+	}
+	if _, ok := reviewguest.ReviewDelivery(rn.Backend, rn.LeaseDelivery); !ok {
+		return nil, reviewprep.Refuse(reviewprep.CodePolicyUnenforcable, "this backend cannot deliver an isolated review bundle")
+	}
+	if needsEgress(m.EgressPolicyID) && rn.Egress == nil {
+		return nil, reviewprep.Refuse(reviewprep.CodePolicyUnenforcable, "this daemon cannot enforce the requested review network policy")
+	}
 	evidence, err := readEvidence(a.BundleDir)
 	if err != nil {
 		return nil, err

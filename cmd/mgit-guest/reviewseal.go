@@ -42,10 +42,18 @@ func sealAndReport(code int, stdout io.Writer, scope func() string) int {
 // check injected, so the rule that a seal is checked after it is made is testable
 // by a user who cannot change owners.
 func reviewSealWith(args []string, stderr io.Writer, chown func(path string, uid, gid int) error, owned func(path string, gid int) error) int {
+	return reviewSealAt(args, stderr, chown, owned, "/review", sealReviewMount)
+}
+
+// Inject the fixed guest destination and finalizer together so tests can
+// exercise the full command with a temporary lease and no mount privileges.
+func reviewSealAt(args []string, stderr io.Writer, chown func(string, int, int) error, owned func(string, int) error,
+	target string, finalize func(string, func() error) error) int {
 	fs := flag.NewFlagSet("review-seal", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	gid := fs.Int("gid", 0, "the reviewer's group id (above zero)")
 	delivery := fs.String("delivery", "launch-image", "how the host delivered the lease")
+	readOnly := fs.Bool("readonly-mount", false, "make the review mount read-only after sealing")
 	reviewerUID := fs.Int("uid", -1, "reviewer user id")
 	ownerUID := fs.Int("owner-uid", -1, "host lease owner user id")
 	evidence := fs.String("evidence-sha256", "", "the sha256 the attestation names for evidence.json")
@@ -63,25 +71,30 @@ func reviewSealWith(args []string, stderr io.Writer, chown func(path string, uid
 		fmt.Fprintln(stderr, "review-seal:", err)
 		return 1
 	}
-	switch *delivery {
-	case "readonly-copy":
-		if err := checkReadonlyCopy(fs.Arg(0), *reviewerUID, *ownerUID, *gid, copyOwner, probeCopy); err != nil {
-			fmt.Fprintln(stderr, "review-seal:", err)
-			return 1
-		}
-		return 0
-	case "launch-image":
-	default:
+	if *delivery != "readonly-copy" && *delivery != "launch-image" {
 		fmt.Fprintln(stderr, "review-seal: unknown lease delivery")
 		return 2
 	}
-	if err := sealLease(fs.Arg(0), *gid, chown); err != nil {
-		fmt.Fprintln(stderr, "review-seal:", err)
-		return 1
+	seal := func() error {
+		if *delivery == "readonly-copy" {
+			return checkReadonlyCopy(fs.Arg(0), *reviewerUID, *ownerUID, *gid, copyOwner, probeCopy)
+		}
+		if err := sealLease(fs.Arg(0), *gid, chown); err != nil {
+			return err
+		}
+		return verifySealed(fs.Arg(0), *gid, owned)
 	}
-	// Look again at what is on disk: a seal that did not take is a failure,
-	// never a lease the reviewer happens to own.
-	if err := verifySealed(fs.Arg(0), *gid, owned); err != nil {
+	var err error
+	if *readOnly {
+		if fs.Arg(0) != target {
+			fmt.Fprintln(stderr, "review-seal: expected /review")
+			return 1
+		}
+		err = finalize(*delivery, seal)
+	} else {
+		err = seal()
+	}
+	if err != nil {
 		fmt.Fprintln(stderr, "review-seal:", err)
 		return 1
 	}

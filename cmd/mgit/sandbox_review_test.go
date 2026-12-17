@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -59,16 +60,28 @@ func TestSandboxReviewPrepare_PrintsOnlyTheAttestation(t *testing.T) {
 }
 
 func TestSandboxReviewPrepare_RefusalIsAnEnvelopeOnStderrAndNonzero(t *testing.T) {
-	rc := &reviewClient{fakeSandboxClient: &fakeSandboxClient{},
-		err: reviewprep.Refuse(reviewprep.CodeImageMismatch, "image digest does not match the mapping")}
-
-	out, errOut, err := runReview(rc, reviewFlags(t.TempDir())...)
-
-	require.Error(t, err)
-	assert.Empty(t, out, "a refusal prints nothing on stdout")
-	assert.Contains(t, errOut, `"schema":"mgit.review-error/v1"`)
-	assert.Contains(t, errOut, `"code":"IMAGE_MISMATCH"`)
-	assert.Contains(t, errOut, `"reviewer_started":false`)
+	for _, code := range []string{"IMAGE_MISMATCH", "PROFILE_UNAVAILABLE", "POLICY_UNENFORCEABLE"} {
+		t.Run(code, func(t *testing.T) {
+			rc := &reviewClient{fakeSandboxClient: &fakeSandboxClient{},
+				err: reviewprep.Refuse(code, "cannot prepare this review")}
+			out, errOut, err := runReview(rc, reviewFlags(t.TempDir())...)
+			require.Error(t, err)
+			assert.Empty(t, out, "a refusal prints nothing on stdout")
+			first, _, _ := strings.Cut(errOut, "\n")
+			var got struct {
+				Schema  string `json:"schema"`
+				Code    string `json:"code"`
+				Phase   string `json:"phase"`
+				Started *bool  `json:"reviewer_started"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(first), &got))
+			assert.Equal(t, "mgit.review-error/v1", got.Schema)
+			assert.Equal(t, code, got.Code)
+			assert.Equal(t, "prepare", got.Phase)
+			require.NotNil(t, got.Started)
+			assert.False(t, *got.Started)
+		})
+	}
 }
 
 func TestSandboxReviewPrepare_OnlyTheJSONFormatExists(t *testing.T) {

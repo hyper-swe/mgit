@@ -23,10 +23,8 @@ review launch and after an ordinary one.
 
 **Shown failing first:** CI run 47639428503 at 890ec40, the test commit alone: `TestReviewRunnerConfig_ReviewerIdentity` (three cases), `TestReviewRunnerConfig_SaysWhyTheReviewerCannotEnterTheBase` and `TestCreateVM_AReviewLaunchGrantsTheDaemonGroupTheBase` fail on the code before the fix.
 
-**Not shown here.** No guest boots in these tests. The review run still admits only the `kvm` backend, so a libkrun
-review is not served until that is changed, which is separate work. The review's own files need group permission too,
-which is separate work. Still to be shown in a real libkrun guest on Linux: that the reviewer cannot write the base or
-the review's files, and that the seal holds.
+**Scope.** These tests check identity and permissions without booting a guest.
+Linux libkrun requires read-only delivery. macOS libkrun refuses review requests.
 
 **Note for an operator.** With `MGIT_BASE_CACHE` pointed at a directory other users can reach, members of the daemon's
 group can read a base after a review launch. The default cache sits under a directory only its owner can enter.

@@ -28,6 +28,8 @@ func TestLaunchShares_ReviewLaunchHasNoWritableShare(t *testing.T) {
 			want: []fakeShare{{tag: rootFSTag, readOnly: true}, {tag: "work", readOnly: true}}},
 		{name: "developer", review: false, rootReadOnly: true,
 			want: []fakeShare{{tag: rootFSTag, readOnly: true}, {tag: "work", readOnly: false}}},
+		{name: "developer at review", review: false, rootReadOnly: true,
+			want: []fakeShare{{tag: rootFSTag, readOnly: true}, {tag: "work", readOnly: false}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,6 +62,10 @@ func TestLaunchShares_ReviewLaunchHasNoWritableShare(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the child refused the spec: %v", err)
 			}
+			if tt.name == "developer at review" {
+				// A developer may choose the same destination as a review.
+				spec.WorktreePath = "/review"
+			}
 			api := &fakeKrun{}
 			gc, err := newGuestCtx(api, spec, netDeps{auth: &stubAuthorizer{}})
 			if err != nil {
@@ -67,6 +73,13 @@ func TestLaunchShares_ReviewLaunchHasNoWritableShare(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = gc.Close() })
 
+			wantDir := wt
+			if tt.review || tt.name == "developer at review" {
+				wantDir = "/review"
+			}
+			if api.workdir != wantDir {
+				t.Errorf("VM working directory = %q, want %q", api.workdir, wantDir)
+			}
 			if !slices.Equal(api.shares, tt.want) {
 				t.Errorf("shares = %+v, want %+v", api.shares, tt.want)
 			}

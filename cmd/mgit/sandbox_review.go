@@ -22,8 +22,8 @@ type reviewPreparer interface {
 func sandboxReviewCmd(connect connectFunc) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "review",
-		Short: "Prepare and run an isolated, read-only review",
-		Long:  "prepare checks a review request and signs exactly what would run; it starts nothing. run runs a prepared review.",
+		Short: "Prepare and run an isolated, read-only review on Linux",
+		Long:  "On Linux, prepare signs the review plan without starting a guest. The run command checks delivery before starting the reviewer. macOS does not support review guests.",
 	}
 	cmd.AddCommand(sandboxReviewPrepareCmd(connect))
 	cmd.AddCommand(sandboxReviewRunCmd(connect))
@@ -36,7 +36,7 @@ func sandboxReviewPrepareCmd(connect connectFunc) *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
 		Use:   "prepare",
-		Short: "Check a review request and print a signed attestation of what would run",
+		Short: "Check daemon capabilities and print the signed review plan",
 		Long: "Checks the request against the operator-installed binding map and the detached evidence\n" +
 			"directory (exactly one file, evidence.json), seals the evidence under a short-lived lease, and\n" +
 			"prints the signed mgit.review-attest/v1 as JSON on standard output. It never starts the reviewer.\n\n" +

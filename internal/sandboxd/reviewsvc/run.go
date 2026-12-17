@@ -19,10 +19,10 @@ import (
 )
 
 // RunnerConfig is what the run verb needs to start a review guest. Without it
-// the service can prepare but not run.
+// the service refuses both prepare and run.
 type RunnerConfig struct {
 	// Manager launches and removes guests; Backend names the kind it reports.
-	// Only a launch-time-image backend is accepted.
+	// ReviewDelivery checks the configured delivery method.
 	Manager model.SandboxManager
 	Backend string
 	// LeaseDelivery is the configured manager capability, not a client input.
@@ -40,6 +40,8 @@ type RunnerConfig struct {
 }
 
 type runner struct{ RunnerConfig }
+
+func needsEgress(policy string) bool { return policy != "" && policy != "none" }
 
 const defaultReviewerID = 65534
 
@@ -93,7 +95,7 @@ func (s *Service) RunReview(ctx context.Context, a controlproto.ReviewRunArgs) (
 		return nil, reviewprep.Refuse(reviewprep.CodeProfileUnavailable, "this daemon has no review guest backend")
 	}
 	if _, ok := reviewguest.ReviewDelivery(rn.Backend, rn.LeaseDelivery); !ok {
-		return nil, reviewprep.Refuse(reviewprep.CodePolicyUnenforcable, "this backend does not deliver the bundle as a launch-time image")
+		return nil, reviewprep.Refuse(reviewprep.CodePolicyUnenforcable, "this backend cannot deliver a launch-time image or read-only copy of the bundle")
 	}
 	m, err := s.loadMap(a.MappingID)
 	if err != nil {
@@ -127,7 +129,7 @@ func (s *Service) RunReview(ctx context.Context, a controlproto.ReviewRunArgs) (
 	// The guest gets a network only when the mapping names an egress policy
 	// and this daemon has a stack to put it behind. Refs: MGIT-344
 	var eg reviewguest.EgressControl
-	if p := m.EgressPolicyID; p != "" && p != "none" && rn.Egress != nil {
+	if needsEgress(m.EgressPolicyID) {
 		eg = rn.Egress
 	}
 	g, err := reviewguest.Provision(ctx, rn.Manager, reviewguest.Spec{

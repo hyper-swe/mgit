@@ -1,10 +1,9 @@
 // Package reviewguest provisions the guest the reviewer-ro/v1 profile runs in,
 // and runs the pinned entrypoint in it through the launcher.
 //
-// The host-side contract is small on purpose. The sealed lease directory is
-// the only host path that reaches the guest, it is delivered as a launch-time
-// image (so nothing the guest writes can travel back to the host), the guest
-// has no network and no repository, and the entrypoint is only ever started by
+// The guest receives a launch-time image or a read-only copy of the sealed
+// lease at /review. It has no repository and starts offline unless a review
+// egress controller is configured for the mapping. The entrypoint runs through
 // `mgit-guest review-exec`, which checks its digest on the file it executes.
 // Refs: FEAT-3.347.1, MGIT-333
 package reviewguest
@@ -107,7 +106,7 @@ type Entry struct {
 // Guest is a provisioned review guest.
 type Guest struct {
 	ID       string
-	LeaseDir string
+	LeaseDir string // Guest destination, not the host staging source.
 	uid, gid int
 	mgr      model.SandboxManager
 	egress   EgressControl
@@ -126,19 +125,20 @@ func refuse(code, detail string) *reviewprep.Error {
 
 // sealCommand encodes the verified delivery for this launch.
 func sealCommand(s Spec, delivery string) []string {
-	cmd := []string{guestBinary, "review-seal", "--delivery", delivery}
+	cmd := []string{guestBinary, "review-seal", "--delivery", delivery, "--readonly-mount"}
 	if delivery == "readonly-copy" {
 		cmd = append(cmd, "--owner-uid", strconv.Itoa(os.Geteuid()), "--uid", strconv.Itoa(s.UID))
 	}
-	return append(cmd, "--gid", strconv.Itoa(s.GID), "--evidence-sha256", s.Lease.att.BundleSHA256, s.Lease.dir)
+	return append(cmd, "--gid", strconv.Itoa(s.GID), "--evidence-sha256", s.Lease.att.BundleSHA256, reviewprep.Cwd)
 }
 
-// Provision launches the review guest on the lease directory, or refuses.
+// Provision checks delivery of a launch-time image or read-only copy and
+// seals it at the guest destination before returning the review guest.
 func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, error) {
 	delivery, ok := ReviewDelivery(s.Backend, s.LeaseDelivery)
 	if !ok {
 		return nil, refuse(reviewprep.CodePolicyUnenforcable,
-			fmt.Sprintf("backend %q does not deliver the bundle as a launch-time image", s.Backend))
+			fmt.Sprintf("backend %q cannot deliver a launch-time image or read-only copy of the bundle", s.Backend))
 	}
 	if s.UID <= 0 || s.GID <= 0 {
 		return nil, refuse(reviewprep.CodeMappingMismatch, "the reviewer identity must be an unprivileged uid and gid")
@@ -178,7 +178,7 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 		return nil, refuse(reviewprep.CodePolicyUnenforcable,
 			fmt.Sprintf("the launched backend %q did not confirm the configured review delivery", info.Backend))
 	}
-	g := &Guest{ID: info.ID, LeaseDir: s.Lease.dir, uid: s.UID, gid: s.GID, mgr: mgr}
+	g := &Guest{ID: info.ID, LeaseDir: reviewprep.Cwd, uid: s.UID, gid: s.GID, mgr: mgr}
 	if s.Egress != nil {
 		// The host stack is up before anything runs in the guest, the seal
 		// included; a stack that will not start refuses the run. The mode is
@@ -202,7 +202,15 @@ func Provision(ctx context.Context, mgr model.SandboxManager, s Spec) (*Guest, e
 	if err != nil || seal.ExitCode != 0 {
 		_ = g.Close(ctx)
 		detail := "the lease could not be sealed in the guest"
-		if err == nil {
+		if err == nil && seal.ExitCode == 2 && bytes.HasPrefix(seal.Stderr, []byte("flag provided but not defined: -readonly-mount\n")) {
+			detail = "the guest image has an older helper. "
+			if s.Backend == model.BackendKVM {
+				detail += "Rebuild the root filesystem with the current guest helper and register it with `mgit sandbox image add --name <name> --kernel <kernel> --rootfs <rootfs> --cmdline <args>`. "
+			} else {
+				detail += "Rebuild the base with the installed mgit: `mgit sandbox base from` for the default or `mgit sandbox base from <image>` for another image. "
+			}
+			detail += "Recreate the review maps for the new image digest."
+		} else if err == nil {
 			detail += ": " + clip(seal.Stderr, 300) // the seal's own words; they name no bundle content
 		} else {
 			detail += ": " + clip([]byte(err.Error()), 300) // the launch or transport error, which was dropped

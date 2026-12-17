@@ -65,6 +65,7 @@ func TestE2E_ReviewGuest_LaunchTimeImage(t *testing.T) {
 	}
 	svc, err := reviewsvc.New(hostRoot, clock)
 	require.NoError(t, err)
+	svc.WithRunner(reviewsvc.RunnerConfig{Manager: mgr, Backend: model.BackendKVM})
 	rawAtt, err := svc.PrepareReview(context.Background(), args)
 	require.NoError(t, err)
 	var att reviewprep.Attestation
@@ -76,7 +77,8 @@ func TestE2E_ReviewGuest_LaunchTimeImage(t *testing.T) {
 		BundleDigest: args.BundleDigest, Nonce: args.Nonce,
 	}, priv.Public().(ed25519.PublicKey), clock())
 	require.NoError(t, err)
-	leaseDir := lease.Dir()
+	require.Equal(t, "/review", att.Cwd)
+	leaseDir := att.Cwd
 
 	// The reviewer is never root. Unprivileged, it is the caller's own identity;
 	// run as root (the gate's second half) it is a fixed unprivileged one.
@@ -110,6 +112,30 @@ func TestE2E_ReviewGuest_LaunchTimeImage(t *testing.T) {
 	dsum := exec("/bin/busybox", "sha256sum", "/bin/busybox")
 	require.Zero(t, dsum.ExitCode, string(dsum.Stderr))
 	digest := strings.Fields(string(dsum.Stdout))[0]
+
+	// Check the guest mount separately from reviewer permissions. This
+	// tests the current mount, not resistance to a privileged remount.
+	table := exec("/bin/busybox", "cat", "/proc/self/mountinfo")
+	require.Zero(t, table.ExitCode, string(table.Stderr))
+	matches := 0
+	for _, line := range strings.Split(string(table.Stdout), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 6 && fields[4] == leaseDir {
+			matches++
+			t.Logf("guest mount: %s", line)
+			require.Equal(t, "ro", strings.Split(fields[5], ",")[0])
+		}
+	}
+	require.Equal(t, 1, matches)
+	rootProbe := filepath.Join(leaseDir, "root-write-probe")
+	rootWrite, err := mgr.Exec(ctx, g.ID, model.ExecRequest{
+		Command: []string{"/bin/busybox", "touch", rootProbe}, AsRoot: true, Timeout: 30 * time.Second,
+	})
+	require.NoError(t, err)
+	t.Logf("guest root create: %q", rootWrite.Stderr)
+	require.NotZero(t, rootWrite.ExitCode)
+	require.Contains(t, string(rootWrite.Stderr), rootProbe)
+	require.Contains(t, string(rootWrite.Stderr), "Read-only file system")
 
 	// The sealed lease: root-owned, the reviewer's group may read, nobody else
 	// may; the reviewer reads it and cannot write it even without the launcher.
@@ -169,7 +195,7 @@ func TestE2E_ReviewGuest_LaunchTimeImage(t *testing.T) {
 
 	// The host's directory is untouched either way: the image was built at launch.
 	for _, p := range []string{
-		filepath.Join(leaseDir, "direct-write"), filepath.Join(scratch, "control-marker"), filepath.Join(scratch, "review-marker"),
+		filepath.Join(lease.Dir(), "direct-write"), filepath.Join(scratch, "control-marker"), filepath.Join(scratch, "review-marker"),
 	} {
 		_, statErr := os.Stat(p)
 		assert.True(t, errors.Is(statErr, os.ErrNotExist), "%s reached the host", p)

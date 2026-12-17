@@ -13,7 +13,7 @@ import (
 // and an egress policy by Mapping.EgressPolicyID, never by value.
 type AttachInput struct {
 	GuestID     string
-	LeaseDir    string
+	LeaseDir    string // Host lease directory, not a guest path.
 	Attestation reviewprep.Attestation
 	Mapping     reviewprep.Mapping
 	// Exec runs a command in this guest as root, before the reviewer starts. It
