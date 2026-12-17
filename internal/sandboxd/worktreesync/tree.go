@@ -356,6 +356,20 @@ func (m Manifest) RecordChange(path string, mode model.FileDiffMode, data []byte
 		delete(m, path)
 		return
 	}
+	m[path] = committedEntry(mode, data)
+}
+
+// MatchesChange checks a committed change against the existing record,
+// without promising that the guest received anything new.
+func (m Manifest) MatchesChange(path string, mode model.FileDiffMode, data []byte, deleted bool) bool {
+	entry, exists := m[path]
+	if deleted {
+		return !exists
+	}
+	return exists && sameVersion(entry, committedEntry(mode, data))
+}
+
+func committedEntry(mode model.FileDiffMode, data []byte) Entry {
 	perm := os.FileMode(0600)
 	switch mode {
 	case model.FileModeExecutable:
@@ -365,5 +379,5 @@ func (m Manifest) RecordChange(path string, mode model.FileDiffMode, data []byte
 		data = append([]byte("symlink:"), data...)
 	}
 	sum := sha256.Sum256(data)
-	m[path] = Entry{Hash: hex.EncodeToString(sum[:]), Mode: perm}
+	return Entry{Hash: hex.EncodeToString(sum[:]), Mode: perm}
 }

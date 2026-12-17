@@ -171,11 +171,31 @@ func (p *landProjection) publish(ctx context.Context, repo *gitstore.Repository,
 		}
 		err = worktreesync.RecordLanding(dir, func(common worktreesync.Manifest) error {
 			store := gitstore.NewMergeStore(repo)
+			// A retry can follow a successful sync of a newer native tip.
+			// Protect only paths already at that version, never copy the
+			// newer tip into the record as evidence of delivery.
+			last := delivered[len(delivered)-1].CommitHash
+			keep := make(map[string]bool)
+			if last != tip {
+				err := store.VisitCommittedDelta(ctx, last, tip, func(path string, mode model.FileDiffMode, data []byte, deleted bool) {
+					if common.MatchesChange(path, mode, data, deleted) {
+						keep[path] = true
+					}
+				})
+				if err != nil {
+					return err
+				}
+			}
+			replay := func(path string, mode model.FileDiffMode, data []byte, deleted bool) {
+				if !keep[path] {
+					common.RecordChange(path, mode, data, deleted)
+				}
+			}
 			for _, r := range delivered {
 				if r.SandboxID != nil && *r.SandboxID != info.ID {
 					continue
 				}
-				if err := store.VisitLandedChanges(ctx, r.CommitHash, common.RecordChange); err != nil {
+				if err := store.VisitLandedChanges(ctx, r.CommitHash, replay); err != nil {
 					return err
 				}
 			}

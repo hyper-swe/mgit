@@ -332,9 +332,20 @@ func (m *MergeStore) VisitLandedChanges(ctx context.Context, hash string, visit 
 	if err != nil {
 		return err
 	}
-	var before map[string]blobEntry
+	var parent string
 	if len(obj.ParentHashes) > 0 {
-		before, err = m.commitFiles(obj.ParentHashes[0].String())
+		parent = obj.ParentHashes[0].String()
+	}
+	return m.VisitCommittedDelta(ctx, parent, hash, visit)
+}
+
+// VisitCommittedDelta compares immutable trees. An empty base denotes the
+// empty tree. Deletions are distinct from files containing zero bytes.
+func (m *MergeStore) VisitCommittedDelta(ctx context.Context, base, hash string, visit func(string, model.FileDiffMode, []byte, bool)) error {
+	var before map[string]blobEntry
+	var err error
+	if base != "" {
+		before, err = m.commitFiles(base)
 		if err != nil {
 			return err
 		}
