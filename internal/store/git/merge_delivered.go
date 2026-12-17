@@ -238,6 +238,15 @@ func (m *MergeStore) VerifyDelivered(_ context.Context, tip string) error {
 		}
 		actual := blobEntry{hash: plumbing.ComputeHash(plumbing.BlobObject, data), mode: mode}
 		if actual != want {
+			// Publication preserves the host-generated block. Still verify
+			// the file type and every byte outside it against the landed tip.
+			generated, err := m.generatedPathSet()
+			if err != nil {
+				return err
+			}
+			if generated[path] && m.blockOnlyDrift(data, actual, want, want) {
+				continue
+			}
 			return fmt.Errorf("native delivery read-back mismatch at %s", path)
 		}
 	}
