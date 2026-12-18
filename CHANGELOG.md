@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.5] - 2026-12-18
+## [0.8.6] - 2026-12-19
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
+After a sandbox commit reaches the host worktree, you can run the next
+command without forcing a sync.
+
+### Changed
+
+- `mgit sandbox sync` now names files added or edited only in the guest.
+  Sync keeps those changes in the guest. Use `--dry-run` to see the list
+  without applying changes.
+
+### Fixed
+
+- A sandboxed command no longer fails with “worktree sync blocked by
+  guest-side changes” when the guest and host copies already match after
+  a commit. If both sides change a file differently, sync still names the
+  conflict and leaves both copies intact.
+
+## [0.8.5] - 2026-12-19
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and
 vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
