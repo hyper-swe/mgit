@@ -125,7 +125,7 @@ func TestReleaseNotes_V085BodyIsTheFileThatCanBeReadBeforeTheTag(t *testing.T) {
 // wait there.
 func TestReleaseNotes_ChangelogSectionForV085(t *testing.T) {
 	text := readRepoFile(t, "CHANGELOG.md")
-	assert.Contains(t, text, "\n## [0.8.5] - 2026-12-18\n")
+	assert.Contains(t, text, "\n## [0.8.5] - 2026-12-19\n")
 	lead, rest, found := strings.Cut(changelogSection(t, text, "0.8.5"), "\n\n### Changed\n\n")
 	require.True(t, found, "0.8.5 has no Changed list")
 	platform, summary, found := strings.Cut(lead, "\n\n")
