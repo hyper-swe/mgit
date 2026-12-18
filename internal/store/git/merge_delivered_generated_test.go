@@ -53,7 +53,10 @@ func TestFastForwardDelivered_GeneratedDocDrift(t *testing.T) {
 			err = NewMergeStore(linked).FastForwardDelivered(ctx, branch, tip)
 			head, e := linked.Head()
 			require.NoError(t, e)
-			got, e := os.ReadFile(filepath.Join(native, "AGENTS.md")) //nolint:gosec // test fixture path
+			nativeRoot, e := os.OpenRoot(native)
+			require.NoError(t, e)
+			defer func() { require.NoError(t, nativeRoot.Close()) }()
+			got, e := nativeRoot.ReadFile("AGENTS.md")
 			require.NoError(t, e)
 			require.Equal(t, tc.host, string(got), "the host doc is never rewritten by land")
 			if tc.lands {

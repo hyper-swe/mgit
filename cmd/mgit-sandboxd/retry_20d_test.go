@@ -97,7 +97,7 @@ func checkRetryAfterSync(t *testing.T, scenario string) {
 	result, err = worktreesync.Sync(req)
 	require.NoError(t, err)
 	require.Contains(t, result.Updated, "new.txt")
-	data, err := os.ReadFile(filepath.Join(guest, "new.txt"))
+	data, err := readProjectionFile(guest, "new.txt")
 	require.NoError(t, err)
 	require.Equal(t, "native v3", string(data))
 }
