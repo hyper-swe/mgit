@@ -15,7 +15,7 @@ decides what the guest can write by how it adds each share.
 - Before the change, `review` and `review_asked_for_a_writable_root` fail and `developer` passes. The first commit of the branch
   holds the test alone, so removing the change fails the same two cases.
 
-## Not covered
+## Delivery
 
-A review guest does not yet run on libkrun: `reviewguest.Provision` still refuses that backend. The in-guest seal on a read-only
-share, and a run in a real libkrun guest, are separate work.
+Linux libkrun must confirm read-only delivery. The guest checks the sealed copy at
+`/review` before the reviewer starts. macOS libkrun does not offer this delivery method.

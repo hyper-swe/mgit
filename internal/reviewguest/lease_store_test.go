@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/controlproto"
+	"github.com/hyper-swe/mgit/internal/model"
 	"github.com/hyper-swe/mgit/internal/reviewguest"
 	"github.com/hyper-swe/mgit/internal/reviewprep"
 	"github.com/hyper-swe/mgit/internal/sandboxd/attest"
@@ -55,6 +56,7 @@ func sealedLease(t *testing.T, root string) (reviewprep.Attestation, reviewprep.
 		Profile: reviewprep.Profile, Image: "reviewer@" + image, MappingID: "pi-v1", BindingDigest: strings.Repeat("b", 64),
 		BundleDir: bundle, BundleDigest: hex.EncodeToString(h[:]), Nonce: "nonce-0123456789abcdef",
 	}
+	svc.WithRunner(reviewsvc.RunnerConfig{Manager: &prepareOnlyManager{}, Backend: model.BackendKVM})
 	attRaw, err := svc.PrepareReview(context.Background(), args)
 	if err != nil {
 		t.Fatal(err)

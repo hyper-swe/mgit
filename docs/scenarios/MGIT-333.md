@@ -9,11 +9,11 @@
    JSON or not the declared digest (BUNDLE_INVALID), an entrypoint that is not a pinned absolute clean path, or
    a credential with no declared egress policy (POLICY_UNENFORCEABLE), and a missing or short nonce
    (ATTESTATION_INVALID). No attestation is returned on a refusal; the envelope never carries bundle bytes.
-3. On success the attestation carries nonce, lease, expiry, profile, image, mapping, binding, entrypoint,
+3. The signed plan describes the requested guest, not an observed launch. On success the attestation carries nonce, lease, expiry, profile, image, mapping, binding, entrypoint,
    canonical argv and exact bundle digests, cwd `/review`, the capability policy digest and the enforced block
    (detached guest, sealed read-only bundle, whether file writes are denied, no further exec, no host mounts). Egress policy and
    credential reference are ids only; no secret value exists in it.
-4. `Verify` is the client side: it refuses a wrong key, a changed field, an expired attestation, any
+4. The daemon calls `Verify` when it opens the lease: it refuses a wrong key, a changed field, an expired attestation, any
    requested identity that differs, or an enforced block weaker than the profile.
 5. Before: nothing checked a review request or attested a launch.
 6. After: both directions are table-tested, every signed field is covered by a tamper case. The capability policy

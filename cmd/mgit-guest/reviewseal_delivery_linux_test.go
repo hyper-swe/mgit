@@ -10,6 +10,19 @@ import (
 	"testing"
 )
 
+func TestReviewSealMountOnlyAtReview(t *testing.T) {
+	dir := lease(t)
+	var diagnostic bytes.Buffer
+	args := append([]string{"--readonly-mount"}, sealArgs(dir, 5)...)
+	code := reviewSealWith(args, &diagnostic, func(string, int, int) error {
+		t.Fatal("changed owner outside /review")
+		return nil
+	}, func(string, int) error { return nil })
+	if code != 1 || !strings.Contains(diagnostic.String(), "expected /review") {
+		t.Fatalf("expected mount target refusal, got %d: %s", code, diagnostic.String())
+	}
+}
+
 // A declared read-only copy on a writable test filesystem is a delivery
 // failure (exit 1), not an unrecognized CLI argument (exit 2). The guest
 // must not try to repair the host's lease by changing its ownership.

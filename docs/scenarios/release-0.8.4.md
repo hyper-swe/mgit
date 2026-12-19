@@ -1,5 +1,8 @@
 # The 0.8.4 changelog and release notes
 
+The tests and the file named in items 1 and 2 are those of the tag v0.8.4. They
+now check the text of the newest release, under names that say so.
+
 1. For the tag v0.8.4 the release body opens with one sentence of summary and
    the advice to upgrade, followed by the usual header, with no commit list. A
    later tag keeps the list and does not carry them. —

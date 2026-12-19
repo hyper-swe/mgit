@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/controlproto"
+	"github.com/hyper-swe/mgit/internal/model"
 	"github.com/hyper-swe/mgit/internal/reviewprep"
 	"github.com/hyper-swe/mgit/internal/sandboxd/attest"
 )
@@ -64,6 +65,7 @@ func setupRaw(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	svc.WithRunner(RunnerConfig{Manager: &runMgr{backend: model.BackendKVM}, Backend: model.BackendKVM})
 	return &env{root: root, bundle: bundle, svc: svc, evidence: ev, args: controlproto.ReviewPrepareArgs{
 		Profile: reviewprep.Profile, Image: "reviewer@" + image, MappingID: "pi-v1", BindingDigest: strings.Repeat("b", 64),
 		BundleDir: bundle, BundleDigest: hex.EncodeToString(h[:]), Nonce: "nonce-0123456789abcdef"}}

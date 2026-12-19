@@ -148,10 +148,10 @@ func buildConfig(cfg microvm.VMConfig, p vmPaths, worktreeImg string) fc.Config 
 		Device: overlayUpperDevice, FSType: "ext4",
 	})
 	// When the worktree image is attached (vdc), tell the guest to mount
-	// it at the worktree's identical path (copy-and-land, MGIT-11.6.5).
+	// it at the guest destination (copy-and-land, MGIT-11.6.5).
 	if worktreeImg != "" {
 		kernelArgs = guestboot.AppendCmdline(kernelArgs, guestboot.WorktreeMount{
-			Path: cfg.WorktreePath, FSType: "ext4", Source: worktreeDevice,
+			Path: cfg.GuestPath(), FSType: "ext4", Source: worktreeDevice,
 		})
 	}
 	// Tell the guest which TCP ports to expose over AF_VSOCK for one-way

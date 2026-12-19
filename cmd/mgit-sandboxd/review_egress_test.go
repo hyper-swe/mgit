@@ -85,6 +85,8 @@ func runReviewWithWiring(t *testing.T, wired egressWiring) (*reviewKVM, *accepti
 
 	svc, err := reviewsvc.New(hostRoot, func() time.Time { return time.Unix(1_700_000_000, 0).UTC() })
 	require.NoError(t, err)
+	// Prepare with a stack, then exercise the wiring available at run time.
+	svc.WithRunner(reviewsvc.RunnerConfig{Manager: &reviewKVM{}, Backend: model.BackendKVM, Egress: &reviewStack{}})
 	prepared, err := svc.PrepareReview(ctx, controlproto.ReviewPrepareArgs{
 		Profile: reviewprep.Profile, Image: "reviewer@" + image, MappingID: "net-v1", BindingDigest: strings.Repeat("b", 64),
 		BundleDir: bundle, BundleDigest: hex.EncodeToString(digest[:]), Nonce: "nonce-0123456789abcdef",

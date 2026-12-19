@@ -39,6 +39,8 @@ func preparedWithEgress(t *testing.T, policy string, eg *svcEgress) (*runEnv, *r
 		GuestEntrypoint: "/opt/r/bin/r", EntrypointSHA256: strings.Repeat("e", 64), Argv: []string{"--json"}, EgressPolicyID: policy,
 	}
 	writeJSON(t, filepath.Join(e.root, "review", "maps", "pi-v1.json"), m)
+	// Start with a capable daemon. The run may lose its stack after prepare.
+	e.svc.runner.Egress = &svcEgress{}
 	raw, err := e.svc.PrepareReview(context.Background(), e.args)
 	if err != nil {
 		t.Fatal(err)

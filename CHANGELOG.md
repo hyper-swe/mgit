@@ -7,33 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-19
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
+Isolated reviews now use the planned evidence directory. Preparation rejects
+unsupported configurations. After upgrading, rebuild review images and recreate
+review maps with the new image digests.
+
+### Changed
+
+- **`mgit rollback` with a commit hash now returns the task to that step.** It
+  undoes only the task's later steps and keeps the named step and the ones
+  before it. Before, the hash only told mgit which task was meant, and the whole
+  task was undone. This applies to `mgit rollback <hash>`, `--commit` and
+  `--to-commit`, also together with `--task-id`, and to `source_hash` over HTTP.
+  Naming the task's latest step is refused, because nothing follows it. A script
+  that passes a hash to undo a whole task must now use
+  `mgit rollback --task-id <id>` without a hash, which works as before.
+  `--dry-run` lists the steps and files a rollback would change.
+- `mgit diff` and `mgit show` print each change with three unchanged lines
+  around it, instead of the whole file. `--unified N` (`-U N`) sets the number
+  of lines. `mgit diff` accepted `--unified` before but ignored it. The MCP diff
+  tool prints the same form and takes the number as `context`. `--json` output
+  is unchanged.
+- `mgit sandbox launch` and `mgit work --sandbox` refuse a guest base that the
+  daemon's backend cannot boot, and name the command that installs a usable one.
+  Before, the sandbox was registered and its first command failed.
+  `mgit work --sandbox` still makes the worktree and says why no sandbox was
+  launched.
+
 ### Fixed
 
+- In a task's worktree, the HTTP and MCP servers refuse to commit or roll back
+  for another task, as the command line already did. HTTP answers 409. An MCP
+  commit there can leave `task_id` out and takes the worktree's task.
+- A squash in a task's worktree is refused when it names another task, from the
+  command line and from both servers. `mgit export --format git` writes nothing
+  to the store and still accepts any task.
+- Commits over HTTP obey `limits.max_staged_file_mb`, as commits from the
+  command line and over MCP do. A larger file is refused with 409.
+- When the host side of a sandbox command disconnects, the guest now stops
+  the command and the processes it started. Before, they could keep running. A
+  process that moved to its own session is not stopped. The fix is in the guest
+  program: compose the guest base again with `mgit sandbox base from`, then
+  launch the sandbox again.
+- `mgit sandbox base from --json` and `mgit sandbox base set --json` print only
+  the JSON document on stdout. Progress and notices go to stderr.
 - `content_hash` now covers `agent_id`, and each field is length-prefixed, so
   two records that differ only in their agent no longer share a hash. Each
   record stores which formula made its value (`content_hash_version`); existing
-  values are not rewritten. An earlier release fails the checksum of a bundle
-  that carries the new formula, so it cannot import it. See ADR-002.
+  values are not rewritten. See ADR-002.
 - Creating a branch reports a database error as itself. Only a taken name
   answers "branch already exists".
 - `mgit sandbox remove` now takes the generated sandbox block out of
   `AGENTS.md` and `CLAUDE.md`, so a later agent in the worktree is not told that
-  its shell runs in a microVM that no longer exists.
+  its shell runs in a microVM that no longer exists. A file that held only that
+  block is deleted.
 - `mgit doctor` reports a worktree whose `AGENTS.md` or `CLAUDE.md` still holds
   the generated sandbox block while no sandbox is bound to it.
 - On Windows, `mgit doctor` reports its sandbox rows as not checked because the
   sandbox is not available there, and no longer asks for `mgit-sandboxd`.
-
-### Changed
-
-- Build and guest verification toolchains use Go 1.26.12, a security fix in
-  the Go standard library. The guest archive checksums match the Go
-  publisher's Linux amd64 and arm64 archives. `govulncheck` stays enabled
-  without exclusions.
-- `golang.org/x/net` moves to v0.64.0, a security fix, and with it
-  `golang.org/x/crypto` v0.60.0, `golang.org/x/sys` v0.50.0,
-  `golang.org/x/text` v0.44.0, `golang.org/x/sync` v0.25.0 and
-  `golang.org/x/mod` v0.42.0.
 
 ## [0.8.4] - 2026-12-17
 

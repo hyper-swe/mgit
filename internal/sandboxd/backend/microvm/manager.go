@@ -29,6 +29,7 @@ import (
 	"github.com/hyper-swe/mgit/internal/buildinfo"
 	"github.com/hyper-swe/mgit/internal/execwire"
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/reviewprep"
 	"github.com/hyper-swe/mgit/internal/sandboxd/guestexec"
 	"github.com/hyper-swe/mgit/internal/sandboxd/provision"
 	"github.com/hyper-swe/mgit/internal/sandboxd/quarantine"
@@ -91,7 +92,7 @@ type VMConfig struct {
 	RootfsReadOnly bool // the pinned image is immutable (FR-17.17)
 	Cmdline        string
 	OverlayPath    string // per-sandbox COW backing file (FR-17.17), pre-sized to the quota
-	WorktreePath   string // shared at the identical guest path (FR-17.3)
+	WorktreePath   string // host source; GuestPath selects the mount destination
 	// PrivateStorePath is the host directory backing the guest's PRIVATE,
 	// sandbox-local mgit object store (SEC-03). The backend delivers it at the
 	// guest's <worktree>/.mgit so the guest commits into it; the host shared
@@ -552,6 +553,14 @@ func vmConfig(id, stateDir string, opts model.SandboxLaunchOptions, images Image
 		NoGuestRepo:      opts.NoGuestRepo,
 		ReviewLease:      opts.ReviewLease,
 	}
+}
+
+// GuestPath separates the guest mount destination from the host staging source.
+func (c VMConfig) GuestPath() string {
+	if c.ReviewLease {
+		return reviewprep.Cwd
+	}
+	return c.WorktreePath
 }
 
 // GuestRepo says whether the guest is given a repository of its own: the

@@ -142,6 +142,7 @@ func e2eReviewGuest(t *testing.T, mgr *microvm.Manager, ref string, clock func()
 	}
 	svc, err := reviewsvc.New(hostRoot, clock)
 	require.NoError(t, err)
+	svc.WithRunner(reviewsvc.RunnerConfig{Manager: mgr, Backend: model.BackendKVM})
 	rawAtt, err := svc.PrepareReview(context.Background(), args)
 	require.NoError(t, err)
 	var att reviewprep.Attestation

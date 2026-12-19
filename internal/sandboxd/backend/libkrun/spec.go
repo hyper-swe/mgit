@@ -42,7 +42,7 @@ type vmSpec struct {
 	// excluded), not the live worktree — a live share cannot exclude or rebind
 	// host-side. Empty when no worktree is delivered. Refs: SEC-03, FR-17.3
 	WorktreeHostDir string `json:"worktree_host_dir,omitempty"`
-	// WorktreePath is the IDENTICAL absolute path the guest mounts the share
+	// WorktreePath is the absolute guest path to mount the share
 	// at, and the workload's working directory (FR-17.3). The guest learns to
 	// mount it from the boot tokens carried in ExecEnv.
 	WorktreePath string `json:"worktree_path,omitempty"`

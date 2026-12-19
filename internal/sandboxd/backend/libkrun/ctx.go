@@ -175,7 +175,7 @@ func (g *guestCtx) configureGuest(spec vmSpec) error {
 	workdir := "/"
 	if spec.WorktreeHostDir != "" {
 		// The SOURCE is the staged tree (SEC-03); the guest mounts it at the
-		// identical path and works there.
+		// guest destination and works there.
 		if err := g.addShare(spec.WorktreeTag, spec.WorktreeHostDir, spec.ReviewLease); err != nil {
 			return fmt.Errorf("libkrun share worktree %s: %w", spec.WorktreeHostDir, err)
 		}

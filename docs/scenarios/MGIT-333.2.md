@@ -5,11 +5,10 @@
 2. The guest is launched on the lease directory with no network, no repository, no published ports and no confined
    agent topology, from an image pinned by digest. An image that is not pinned is refused with IMAGE_MISMATCH before
    anything launches.
-3. The bundle must reach the guest as an image built at launch, so nothing the guest writes can travel back to the
-   host. Only the launch-time backend is accepted. The backends that share the host directory live (libkrun, vzf,
-   container), the one not shown to copy (hyperv) and an unnamed one are refused with POLICY_UNENFORCEABLE before
-   launch. If the manager then reports a different backend than was declared, the guest is removed and the same
-   refusal is returned, so a reviewer is never run on a live share.
+3. The guest mounts the bundle at `/review` from a launch-time image or a read-only copy.
+   Linux libkrun uses a read-only copy. The daemon refuses unsupported delivery before signing.
+   If the launched backend or delivery differs from the plan, the daemon removes the guest
+   and returns POLICY_UNENFORCEABLE before starting the reviewer.
 4. A lease directory that is not absolute, is missing, is a file or is a symbolic link is refused with
    BUNDLE_INVALID before launch.
 5. The reviewer identity must have a uid and gid above zero; otherwise the guest is not launched (MAPPING_MISMATCH).
@@ -22,7 +21,7 @@
    caller. After: they have one, and a backend that could carry a write back is refused up front.
 8. On the firecracker live job, a real guest is provisioned through `Provision`: the same program, as the same user, creates
    a file when run directly and cannot when run through the launcher, and a wrong digest is refused with HASH_MISMATCH.
-9. The lease is handed to the reviewer without the reviewer owning any of it. After launch, as root in the guest,
+9. For a launch-time image, the lease is handed to the reviewer without the reviewer owning any of it. After launch, as root in the guest,
    `mgit-guest review-seal --gid <reviewer gid> <lease>` makes the directory and its files root-owned with the
    reviewer's group, the directory 0750 and the files 0440, then looks at what is on disk and fails unless every
    entry is root-owned with that group and has the mode the seal sets. A directory holding anything but regular files is refused, except the `lost+found` directory every filesystem image carries, which is left root-owned 0700. The exemption is exact: a real directory with that name at the lease root, root-owned, empty and mode 0700; a file, a link, a non-empty one or one anywhere else is refused. The reviewer reads

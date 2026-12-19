@@ -188,9 +188,33 @@ func TestProvision_SealsTheLeaseInTheGuestForTheReviewerGroup(t *testing.T) {
 	}
 	r := m.execs[0]
 	att := s.Lease.Attestation()
-	want := []string{"/sbin/mgit-guest", "review-seal", "--delivery", "launch-image", "--gid", "65534", "--evidence-sha256", att.BundleSHA256, s.Lease.Dir()}
+	want := []string{"/sbin/mgit-guest", "review-seal", "--delivery", "launch-image", "--readonly-mount", "--gid", "65534", "--evidence-sha256", att.BundleSHA256, "/review"}
 	if !reflect.DeepEqual(r.Command, want) || !r.AsRoot || len(r.Env) != 0 || r.Timeout <= 0 {
 		t.Fatalf("seal exec %+v", r)
+	}
+}
+
+func TestProvisionOlderGuestNeedsNewImage(t *testing.T) {
+	for _, tc := range []struct {
+		backend    string
+		delivery   model.LeaseDelivery
+		want, skip string
+	}{
+		{model.BackendKVM, model.LeaseDeliveryLaunchImage, "`mgit sandbox image add ", "base from"},
+		{model.BackendLibkrun, model.LeaseDeliveryReadonlyCopy, "`mgit sandbox base from <image>`", "image add"},
+	} {
+		t.Run(tc.backend, func(t *testing.T) {
+			s := spec(t)
+			s.Backend, s.LeaseDelivery = tc.backend, tc.delivery
+			m := &fakeMgr{backend: tc.backend, delivery: tc.delivery, res: &model.ExecResult{ExitCode: 2,
+				Stderr: []byte("flag provided but not defined: -readonly-mount\nUsage of review-seal:\n")}}
+			g, err := Provision(context.Background(), m, s)
+			var e *reviewprep.Error
+			if g != nil || !errors.As(err, &e) || !strings.Contains(e.Detail, tc.want) || strings.Contains(e.Detail, tc.skip) ||
+				!strings.Contains(e.Detail, "review maps") || len(m.removed) != 1 || len(m.execs) != 1 {
+				t.Fatalf("expected rebuild instructions before reviewer start, got %v", err)
+			}
+		})
 	}
 }
 
@@ -250,11 +274,11 @@ func TestRun_GoesThroughTheLauncherAsRootWithTheDigestAndOnlyTheNonceInTheEnviro
 		t.Fatal(err)
 	}
 	r := m.execs[0]
-	want := []string{"/sbin/mgit-guest", "review-exec", "--sha256", sha, "--uid", "65534", "--gid", "65534", "--dir", g.LeaseDir, "--", "/usr/bin/reviewer", "--json", "-x"}
+	want := []string{"/sbin/mgit-guest", "review-exec", "--sha256", sha, "--uid", "65534", "--gid", "65534", "--dir", "/review", "--", "/usr/bin/reviewer", "--json", "-x"}
 	if !reflect.DeepEqual(r.Command, want) {
 		t.Fatalf("command %q", r.Command)
 	}
-	if !r.AsRoot || r.Dir != g.LeaseDir || len(r.Env) != 1 || !strings.HasPrefix(r.Env[0], NonceEnv+"=") || len(r.Env[0]) < len(NonceEnv)+1+32 {
+	if !r.AsRoot || r.Dir != "/review" || len(r.Env) != 1 || !strings.HasPrefix(r.Env[0], NonceEnv+"=") || len(r.Env[0]) < len(NonceEnv)+1+32 {
 		t.Fatalf("exec %+v", r)
 	}
 	for _, a := range r.Command {

@@ -147,7 +147,7 @@ func (h *Hypervisor) CreateVM(cfg microvm.VMConfig) (microvm.VM, error) {
 		RootDir:         cfg.RootfsPath,
 		RootReadOnly:    cfg.RootfsReadOnly,
 		WorktreeHostDir: hostDir,
-		WorktreePath:    cfg.WorktreePath,
+		WorktreePath:    cfg.GuestPath(),
 		WorktreeTag:     cfg.WorktreeTag,
 		ReviewLease:     cfg.ReviewLease,
 		VsockEnabled:    cfg.VsockEnabled,
@@ -272,7 +272,7 @@ func deliverWorktree(cfg microvm.VMConfig) (string, error) {
 func guestEnv(cfg microvm.VMConfig) []string {
 	env := []string{"PATH=/bin:/sbin:/usr/bin:/usr/sbin"}
 	tokens := guestboot.AppendCmdline("", guestboot.WorktreeMount{
-		Path: cfg.WorktreePath, FSType: "virtiofs", Source: cfg.WorktreeTag,
+		Path: cfg.GuestPath(), FSType: "virtiofs", Source: cfg.WorktreeTag,
 	})
 	tokens = guestboot.AppendPublishPortsCmdline(tokens, cfg.PublishPorts)
 	tokens = guestboot.AppendNetworkCmdline(tokens, guestNetworkFor(cfg.NetworkMode))

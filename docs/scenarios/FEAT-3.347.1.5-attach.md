@@ -17,7 +17,8 @@ reviewer starts, to install what the operator's map names.
 4. A failed install still returns a usable release and no error carries the credential. The release does not touch the grants:
    they were made through the guest's own egress stack and end when the guest is removed.
 
-Host egress: a map whose egress policy is `host:<fqdn>` is granted through the daemon's egress stack for that review guest only.
+The bundled Linux daemon has no review egress controller. It refuses a `host:<fqdn>` policy at preparation.
+On a daemon with a controller, the grant applies only to that review guest.
 The host is resolved on the host side; every resolved address is admitted on port 443 and no other port, and nothing else is
 reachable (an address off the grant, or a port off it, is not reachable). The addresses are fixed at grant time, so the grant does not
 follow later DNS changes. Every grant is revoked when the guest is removed. A `host:` map for a guest with no egress stack (a daemon without one)
