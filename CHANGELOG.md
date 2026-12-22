@@ -15,8 +15,17 @@ vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
 After a sandbox commit reaches the host worktree, you can run the next
 command without forcing a sync.
 
+Before you upgrade, land or export the work in your sandboxes. Then stop the
+sandbox daemon of each repository with
+`mgit sandbox daemons stop --repo-root <repo>`. Stopping a daemon ends its
+sandboxes.
+
 ### Changed
 
+- The control protocol is now version 9. This release refuses a sandbox
+  daemon left running from an earlier release, so it cannot land or export
+  work from that daemon's sandboxes. An earlier `mgit` is refused by the new
+  daemon in the same way.
 - `mgit sandbox sync` now names files added or edited only in the guest.
   Sync keeps those changes in the guest. Use `--dry-run` to see the list
   without applying changes.

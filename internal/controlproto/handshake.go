@@ -88,7 +88,12 @@ const (
 	//
 	// 8 adds the review-run verb (KindReviewRun, a ReviewRun field on request
 	// and response) that runs a prepared review (MGIT-333).
-	ProtocolVersion = 8
+	//
+	// 9 adds guest_only and guest_only_total to the sync report, which rides
+	// in the sync response and names files kept only in the guest
+	// (HSWE-17.246.20). An 8 client would fail to decode the reply, so the
+	// handshake names the restart instead.
+	ProtocolVersion = 9
 
 	// LegacyProtocol names every mgit built before the handshake existed
 	// (0.5.x and earlier). Such a peer never states a version, so this number
