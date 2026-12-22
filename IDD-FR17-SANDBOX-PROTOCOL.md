@@ -488,16 +488,18 @@ both peers for the same pair of versions, and it MUST:
   to confirm and to quote in a bug report (MGIT-132);
 - **aim its closing action at the side that is actually stale, and only
   that side** (MGIT-138). Both versions are on the wire, so both peers
-  know which binary is behind. When the DAEMON is the older half,
-  `pkill -f mgit-sandboxd` releases the daemon left running across the
-  upgrade and the message says so. When the CLI is the older half — the
-  direction verified live, an mgit 0.5.0 CLI meeting a current daemon —
-  that line MUST NOT appear: there is no stale daemon to stop, and
+  know which binary is behind. When the DAEMON is the older half, the
+  message first warns that stopping it ends its sandboxes, so their work
+  must be landed or exported with the older mgit, and only then names
+  `mgit sandbox daemons stop --repo-root <repo>`. It names no `pkill`,
+  which can reach other repositories' daemons. When the CLI is the older
+  half (verified live: an mgit 0.5.0 CLI meeting a current daemon),
+  the stop command MUST NOT appear: there is no stale daemon to stop, and
   upgrading the CLI is the whole fix. Equal protocol numbers are not a
   mismatch and cannot reach this message; if one ever did, NEITHER side
   is named stale. A remedy aimed at the wrong side is a mild member of
   the misdiagnosis family below, and harmless is not the same as right;
-- say **nothing** about a guest, a sandbox, or a memory cap. A mismatch
+- **never blame** a guest, a sandbox, or a memory cap. A mismatch
   is a fact about two host binaries. Pointing at the cap is the
   MGIT-118 misdiagnosis, and MGIT-136 was the fourth route into it.
 

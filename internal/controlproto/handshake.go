@@ -195,9 +195,10 @@ func (p Peer) build() string {
 //  4. The FINAL action is aimed at the side that is actually stale, and only
 //     that side — see staleSideRemedy.
 //
-// It says nothing whatsoever about the guest or its memory cap: a version
-// mismatch is a fact about two host binaries, and pointing at the sandbox's
-// memory is the MGIT-118/MGIT-136 mistake this whole ticket exists to end.
+// It never blames the guest or its memory cap: a version mismatch is a fact
+// about two host binaries, and pointing at the sandbox's memory is the
+// MGIT-118/MGIT-136 mistake this whole ticket exists to end. It mentions
+// sandboxes only to say that stopping their daemon ends them.
 //
 // Refs: MGIT-138, MGIT-136, MGIT-132, MGIT-118
 func SkewMessage(cli, daemon Peer) string {
@@ -248,19 +249,22 @@ func SkewMessage(cli, daemon Peer) string {
 func staleSideRemedy(cli, daemon Peer) string {
 	switch {
 	case daemon.Protocol < cli.Protocol:
-		// SCOPED TO THIS REPO, deliberately. A bare `pkill -f mgit-sandboxd`
-		// matches EVERY repository's daemon on the host, not just the stale one
-		// this message is about: sockets are keyed per repo root, so a developer
-		// with several mgit checkouts loses unrelated daemons and the microVMs
-		// they are supervising. Telling a reader to do that is the same defect
-		// this message exists to avoid -- a remedy that damages what it was not
-		// aimed at -- and it is the exact hazard this project's own working
-		// rules forbid ("never kill by name alone"). Refs: MGIT-141, MGIT-138
-		return "Then stop the stale daemon. It is the one serving THIS repository, so scope the\n" +
-			"kill to it rather than to every mgit daemon on the host:\n" +
-			"  pkill -f \"mgit-sandboxd.*--repo-root $(git rev-parse --show-toplevel)\"\n" +
-			"A bare `pkill -f mgit-sandboxd` would also stop other repositories' daemons and\n" +
-			"the sandboxes they are running.\n"
+		// THE WARNING COMES BEFORE THE COMMAND. Stopping a daemon ends its
+		// sandboxes, and this CLI cannot land or export their work, because
+		// every verb is refused at the handshake. Only the older mgit can.
+		//
+		// SCOPED TO ONE REPOSITORY, deliberately. A match on the process name
+		// reaches other repositories' daemons and the microVMs they supervise,
+		// and one built from the current folder matches every daemon outside a
+		// git checkout and none in a linked worktree. `daemons stop` signals
+		// one recorded pid and needs no handshake.
+		// Refs: HSWE-17.246.20, MGIT-191, MGIT-141, MGIT-138
+		return "The stale half here is the running mgit-sandboxd. Stopping it ends its sandboxes, and\n" +
+			"work in them that is not landed or exported is lost. This mgit cannot reach them. First\n" +
+			"use the older mgit, the build shown above for mgit-sandboxd, to land or export the work\n" +
+			"(mgit sandbox land, mgit sandbox export). Then stop that daemon:\n" +
+			"  mgit sandbox daemons stop --repo-root <repo>\n" +
+			"<repo> is the ROOT that `mgit sandbox daemons` lists for this repository.\n"
 	case cli.Protocol < daemon.Protocol:
 		return "The stale half here is the mgit CLI: the running mgit-sandboxd is already the newer\n" +
 			"build, so there is no old daemon to stop — upgrading the CLI is the whole fix.\n"
