@@ -93,9 +93,16 @@ func UpsertClaudeMd(worktreePath string, env SandboxEnv) error {
 // CLAUDE.md and AGENTS.md once its sandbox is gone, so neither goes on
 // telling an agent that its shell is routed into a microVM. Refs: HSWE-47.8
 func RemoveSandboxBlocks(worktreePath string) error {
+	claude := worktreeFilePath(worktreePath, ClaudeMdFile)
+	agents := worktreeFilePath(worktreePath, AgentsMdFile)
+	for _, pair := range [][2]string{{claude, agents}, {agents, claude}} {
+		if linksTo(pair[0], pair[1]) {
+			return stripLinkedPair(pair[0], pair[1], claudeMdBeginMarker, claudeMdEndMarker)
+		}
+	}
 	return errors.Join(
-		stripMarkedFile(worktreeFilePath(worktreePath, ClaudeMdFile), claudeMdBeginMarker, claudeMdEndMarker),
-		stripMarkedFile(worktreeFilePath(worktreePath, AgentsMdFile), claudeMdBeginMarker, claudeMdEndMarker),
+		stripMarkedFile(claude, claudeMdBeginMarker, claudeMdEndMarker),
+		stripMarkedFile(agents, claudeMdBeginMarker, claudeMdEndMarker),
 	)
 }
 
