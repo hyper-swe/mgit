@@ -136,7 +136,7 @@ func TestReleaseNotes_ChangelogSectionForV086(t *testing.T) {
 	words := strings.Join(strings.Fields(lead), " ")
 	assert.True(t, strings.HasPrefix(words, "`linux_arm64` is build-verified and not boot-verified"))
 	for _, want := range []string{
-		"We recommend that all users upgrade.",
+		securitySentence,
 		"After a sandbox commit reaches the host worktree, you can run the next command without forcing a sync.",
 		"Before you upgrade, land or export the work in your sandboxes. Then stop the sandbox daemon of each repository with " +
 			"`mgit sandbox daemons stop --repo-root <repo>`. Stopping a daemon ends its sandboxes.",
