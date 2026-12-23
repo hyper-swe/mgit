@@ -562,6 +562,14 @@ mgit is in beta, and this section states plainly what is and is not there yet.
 - **Course-correction maturity.** The backtrack/fork/salvage loop is content-restoring (rollback and restore recover working-tree state, cherry-pick applies real changes, all conflict-safe), e2e-tested, and instructed in the agent skills, but autonomous use by agents has not yet been validated head-to-head. Today the most reliable actor directing course-correction is a reviewer reading the history.
 - **When plain git worktrees are enough.** If you push WIP freely and your agent runs only trusted code, native `git worktree` is lighter and git-native. mgit earns its keep when you can't or won't push WIP (an mgit worktree carries your unpushed local state), when you want a task-to-commit audit trail, and above all when the agent runs untrusted code, which is the capability plain worktrees fundamentally lack.
 
+### If you ran `mgit gc` with 0.8.6 or older
+
+In releases up to and including 0.8.6, `mgit gc` can delete the single commits of a finished task, and more than that when it is interrupted. No other command runs it. This release keeps those commits. It does not bring back what is already gone.
+
+- **It stopped or failed, or the power went off shortly after.** Do not run `mgit gc` again, also not the one of this release, and do no further work with mgit in that project. Stop its agents and sandboxes and copy the whole `.mgit` folder. Delete nothing in `.mgit/objects/pack`: a file there whose name starts with `tmp_pack_` may still hold the content. Do not run git's own clean-up on `.mgit` either. Then open an [issue](https://github.com/hyper-swe/mgit/issues). Do not attach the folder, it holds your project's code.
+- **It ran once and ended well.** The commits are still there, and this release keeps them.
+- **It ran more than once, or you do not know how often.** Check each task with `mgit verify --task-id <task>`. The check is good only if it prints `Task <task>: all commits verified`. A second line about delivery is not a sign of this loss. If a commit is missing, the command prints nothing and ends with exit status 1. Type the task name with care: an unknown name also gets the good line. The check finds missing commits, not missing file content, and `mgit verify` without a task does not notice this loss. If the good line does not come, copy the `.mgit` folder and look for an older copy of it, for example in your backups.
+
 ## Architecture
 
 ```

@@ -9,12 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `mgit gc` keeps every commit that a task's records name. It writes a ref under
-  `refs/mgit-kept` for those that no branch leads to. Of a commit that is
-  incomplete, or that holds a link or a submodule, it keeps what the store has
-  and says so.
-- `mgit gc` writes the new pack to the disk and reads every object back from it
-  before it deletes anything. When an object does not match its id, `gc` names it
+- `mgit gc` keeps every commit that a task's records name. Before, it could
+  delete the single commits of a task for good when an earlier `gc` had packed
+  them and the task was squashed, or its branch deleted, since. It now writes a
+  ref under `refs/mgit-kept` for them. Of a commit that is incomplete, or that
+  holds a link or a submodule, it keeps what the store has and says so. Commits
+  that are already lost do not come back. README.md says how to check a project
+  in which an older `gc` ran.
+- A `mgit gc` that is stopped, or that cannot finish because the disk is full,
+  loses nothing. Before, it deleted the single object files before the new pack
+  was in place. It now writes the pack to the disk, reads every object back from
+  it, and only then deletes. When an object does not match its id, `gc` names it
   and its file, says what to do, and deletes nothing.
 
 ## [0.8.6] - 2026-12-23
