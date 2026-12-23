@@ -120,6 +120,38 @@ func TestReleaseNotes_V085BodyIsTheFileThatCanBeReadBeforeTheTag(t *testing.T) {
 	assert.NotContains(t, cfg, "\n  footer:", "a footer would add to the body")
 }
 
+// 0.8.6 is dated, sits above 0.8.5 and says what a user has to do before the
+// upgrade. Its lists are as released; later entries wait under Unreleased.
+// Refs: HSWE-17.246.20.4
+func TestReleaseNotes_ChangelogSectionForV086(t *testing.T) {
+	text := readRepoFile(t, "CHANGELOG.md")
+	const heading = "\n## [0.8.6] - 2026-12-23\n"
+	require.Equal(t, 1, strings.Count(text, "\n## [0.8.6]"))
+	require.Contains(t, text, heading)
+	assert.Less(t, strings.Index(text, "\n## [Unreleased]"), strings.Index(text, heading))
+	assert.Less(t, strings.Index(text, heading), strings.Index(text, "\n## [0.8.5]"))
+
+	lead, rest, found := strings.Cut(changelogSection(t, text, "0.8.6"), "\n\n### Changed\n\n")
+	require.True(t, found, "0.8.6 has no Changed list")
+	words := strings.Join(strings.Fields(lead), " ")
+	assert.True(t, strings.HasPrefix(words, "`linux_arm64` is build-verified and not boot-verified"))
+	for _, want := range []string{
+		"We recommend that all users upgrade.",
+		"After a sandbox commit reaches the host worktree, you can run the next command without forcing a sync.",
+		"Before you upgrade, land or export the work in your sandboxes. Then stop the sandbox daemon of each repository with " +
+			"`mgit sandbox daemons stop --repo-root <repo>`. Stopping a daemon ends its sandboxes.",
+	} {
+		assert.Contains(t, words, want)
+	}
+	changed, fixed, found := strings.Cut(rest, "\n\n### Fixed\n\n")
+	require.True(t, found, "0.8.6 has no Fixed list")
+	assert.Equal(t, 8, strings.Count("\n"+changed, "\n- "), "0.8.6 lists eight changes")
+	assert.Equal(t, 1, strings.Count("\n"+fixed, "\n- "), "0.8.6 lists one fix")
+	assert.Contains(t, changed, "`mgit sandbox sync` now names files added or edited only in the guest")
+	assert.Contains(t, strings.Join(strings.Fields(fixed), " "), "worktree sync blocked by guest-side changes")
+	assert.NotContains(t, changed+fixed, "\n### ", "no other list under 0.8.6")
+}
+
 // 0.8.5 is dated, opens with the linux_arm64 statement and the summary, and lists
 // what main had gathered since 0.8.3. Unreleased sits above it; later entries
 // wait there.
