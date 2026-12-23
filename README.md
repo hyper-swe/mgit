@@ -491,7 +491,7 @@ The guest's worktree is a **staged copy**, not a live view of yours — that is 
 | `mgit merge BRANCH [--squash \| --no-ff]` | Merge with fast-forward, squash, or no-ff strategy (`-m MSG`, or `-F FILE` / `-F -` for the merge message verbatim) |
 | `mgit cherry-pick HASH [--no-commit \| --onto]` | Apply a commit's changes to the current or target branch (conflict-safe, provenance-tagged) |
 | `mgit restore [FILE] --commit HASH [--all]` | Restore a file, or with `--all` the whole working tree, from a checkpoint commit |
-| `mgit gc [--aggressive]` | Pack loose objects and report space saved |
+| `mgit gc [--aggressive]` | Pack loose objects and report space saved. Every commit that a task's records name is kept |
 | `mgit import --file BUNDLE [--mode merge\|replace]` | Import a bundle with SHA-256 manifest verification |
 | `mgit docs generate` | Generate agent-facing documentation |
 

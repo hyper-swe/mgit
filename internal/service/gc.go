@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
+	"github.com/hyper-swe/mgit/internal/store/index"
 )
 
 // DefaultGCPackThreshold is the loose-object count above which a normal
@@ -32,17 +33,25 @@ type GCResult struct {
 	Aggressive    bool   `json:"aggressive"`
 	AutoTriggered bool   `json:"auto_triggered"`
 	Status        string `json:"status"`
+	// KeptRefs counts the refs written for recorded commits that no branch
+	// leads to any more.
+	KeptRefs int `json:"kept_refs"`
+	// Incomplete counts recorded commits whose files or history are not all in
+	// the store. While there is one, no old pack is deleted.
+	Incomplete int `json:"incomplete_commits"`
 }
 
 // GCService runs garbage collection on the underlying object store.
 // Refs: FR-8.4, FR-13.2, MGIT-4.2.11
 type GCService struct {
-	store *gitstore.GCStore
+	store   *gitstore.GCStore
+	records *index.Store
 }
 
-// NewGCService creates a GCService backed by the given GCStore.
-func NewGCService(store *gitstore.GCStore) *GCService {
-	return &GCService{store: store}
+// NewGCService creates a GCService over the given object store. It keeps every
+// commit that records names (FR-12).
+func NewGCService(store *gitstore.GCStore, records *index.Store) *GCService {
+	return &GCService{store: store, records: records}
 }
 
 // Run executes a garbage collection pass.
@@ -85,8 +94,8 @@ func (s *GCService) Run(ctx context.Context, req GCRequest) (*GCResult, error) {
 		return result, nil
 	}
 
-	if err := s.store.PackLooseObjects(ctx, req.Aggressive); err != nil {
-		return nil, fmt.Errorf("gc: pack: %w", err)
+	if err := s.pack(ctx, req, result); err != nil {
+		return nil, err
 	}
 
 	looseAfter, err := s.store.LooseObjectCount(ctx)
@@ -107,4 +116,28 @@ func (s *GCService) Run(ctx context.Context, req GCRequest) (*GCResult, error) {
 		result.Status = "packed (auto)"
 	}
 	return result, nil
+}
+
+// pack gives the recorded commits that no branch leads to a ref of their own,
+// and then packs. Packing deletes the old packs and with them what no ref
+// reaches, so the order matters. Refs: FR-12, FR-13.2
+func (s *GCService) pack(ctx context.Context, req GCRequest, result *GCResult) error {
+	recorded, err := s.records.RecordedCommits(ctx)
+	if err != nil {
+		return fmt.Errorf("gc: %w", err)
+	}
+	kept, err := s.store.KeepRecorded(ctx, recorded)
+	if err != nil {
+		return fmt.Errorf("gc: %w", err)
+	}
+	result.KeptRefs, result.Incomplete = kept.Refs, len(kept.Incomplete)
+	if len(kept.Incomplete) > 0 {
+		err = s.store.PackKeepingOldPacks(ctx)
+	} else {
+		err = s.store.PackLooseObjects(ctx, req.Aggressive)
+	}
+	if err != nil {
+		return fmt.Errorf("gc: pack: %w", err)
+	}
+	return nil
 }

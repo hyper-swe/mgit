@@ -74,7 +74,7 @@ func setupServiceEnv(t *testing.T) *serviceEnv {
 		checkout: service.NewCheckoutService(bs, ws, idx),
 		worktree: ws,
 		merge:    service.NewMergeService(repo, bs, ms, cs).WithLedger(idx),
-		gc:       service.NewGCService(gcs),
+		gc:       service.NewGCService(gcs, idx),
 		bundle:   service.NewBundleService(idx, clock),
 		wtSvc:    service.NewWorktreeService(idx, service.NewBranchService(repo, bs, idx), ws, clock),
 		clock:    clock,

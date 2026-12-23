@@ -17,7 +17,7 @@ func setupGCEnv(t *testing.T) (*testEnv, *GCService) {
 	t.Helper()
 	env := setupTestEnv(t)
 	gcStore := gitstore.NewGCStore(env.repo)
-	gcSvc := NewGCService(gcStore)
+	gcSvc := NewGCService(gcStore, env.idx)
 	return env, gcSvc
 }
 
