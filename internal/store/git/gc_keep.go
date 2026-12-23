@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
-	gogit "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -67,12 +65,7 @@ func (g *GCStore) KeepRecorded(_ context.Context, recorded []string) (KeptCommit
 
 // PackKeepingOldPacks packs like PackLooseObjects and deletes no old pack.
 func (g *GCStore) PackKeepingOldPacks(_ context.Context) error {
-	// Only packs older than this date are deleted, so none is.
-	cfg := &gogit.RepackConfig{OnlyDeletePacksOlderThan: time.Unix(1, 0)}
-	if err := g.repo.repo.RepackObjects(cfg); err != nil {
-		return fmt.Errorf("repack objects: %w", err)
-	}
-	return nil
+	return g.repack(false)
 }
 
 // reachedCommits returns every commit that some ref leads to.

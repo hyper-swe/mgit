@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	gogit "github.com/go-git/go-git/v5"
 )
 
 // GCStore exposes garbage-collection primitives over the .mgit/objects
@@ -15,11 +13,12 @@ import (
 // Refs: FR-8.4, FR-13.2, MGIT-4.2.11
 type GCStore struct {
 	repo *Repository
+	sync func(path string) error
 }
 
 // NewGCStore creates a GCStore backed by the given Repository.
 func NewGCStore(repo *Repository) *GCStore {
-	return &GCStore{repo: repo}
+	return &GCStore{repo: repo, sync: syncPath}
 }
 
 // LooseObjectCount returns the number of loose objects currently stored
@@ -74,14 +73,10 @@ func (g *GCStore) ObjectsDirSize(_ context.Context) (int64, error) {
 	return total, nil
 }
 
-// PackLooseObjects rewrites loose objects into a single packfile via
-// go-git's RepackObjects. The aggressive flag is forwarded as a hint —
-// go-git always produces a fresh pack, so the flag determines whether
-// the existing packs are eligible for replacement.
+// PackLooseObjects packs every object that a ref reaches into one new pack,
+// which replaces the loose objects and the old packs. The flag changes nothing:
+// the pack is always made anew.
 // Refs: FR-8.4, FR-13.2
 func (g *GCStore) PackLooseObjects(_ context.Context, _ bool) error {
-	if err := g.repo.repo.RepackObjects(&gogit.RepackConfig{}); err != nil {
-		return fmt.Errorf("repack objects: %w", err)
-	}
-	return nil
+	return g.repack(true)
 }

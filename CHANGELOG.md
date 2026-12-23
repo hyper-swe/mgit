@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `mgit gc` keeps every commit that a task's records name. It writes a ref under
   `refs/mgit-kept` for those that no branch leads to.
+- `mgit gc` writes the new pack to the disk and reads every object back from it
+  before it deletes anything. When an object does not match its id, `gc` names it
+  and deletes nothing.
 
 ## [0.8.6] - 2026-12-23
 
