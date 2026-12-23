@@ -36,8 +36,9 @@ type GCResult struct {
 	// KeptRefs counts the refs written for recorded commits that no branch
 	// leads to any more.
 	KeptRefs int `json:"kept_refs"`
-	// Incomplete counts recorded commits whose files or history are not all in
-	// the store. While there is one, no old pack is deleted.
+	// Incomplete counts recorded commits that cannot be packed, because a part of
+	// them is not in the store, or because they hold a link or a submodule. While
+	// there is one, only old packs that the new one replaces in full are deleted.
 	Incomplete int `json:"incomplete_commits"`
 }
 

@@ -4,24 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 
+	"github.com/go-git/go-billy/v5/util"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/storer"
+	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
 // keptRefPrefix holds one ref for each line of recorded commits that no branch
 // leads to any more. Packing keeps only what a ref reaches. Refs: FR-12
 const keptRefPrefix = "refs/mgit-kept/"
 
+// gcStageRef is where a new ref is written before it gets its name.
+const gcStageRef = gcStageDir + "/kept-ref"
+
 // KeptCommits says what KeepRecorded did.
 type KeptCommits struct {
 	// Refs is the number of refs written.
 	Refs int
 	// Incomplete names recorded commits that got no ref, because the store does
-	// not hold all of their files or history. A ref to one would make every
-	// later pack fail.
+	// not hold all of their files or history, or because they hold a link or a
+	// submodule. A ref to one would make every later pack fail.
 	Incomplete []string
 }
 
@@ -51,8 +57,7 @@ func (g *GCStore) KeepRecorded(_ context.Context, recorded []string) (KeptCommit
 			kept.Incomplete = append(kept.Incomplete, id)
 			continue
 		}
-		ref := plumbing.NewHashReference(plumbing.ReferenceName(keptRefPrefix+h.String()), h)
-		if err := st.SetReference(ref); err != nil {
+		if err := g.writeKeptRef(h); err != nil {
 			return kept, fmt.Errorf("keep recorded commit %s: %w", id, err)
 		}
 		kept.Refs++
@@ -60,10 +65,38 @@ func (g *GCStore) KeepRecorded(_ context.Context, recorded []string) (KeptCommit
 			return kept, err
 		}
 	}
+	if kept.Refs == 0 {
+		return kept, nil
+	}
+	// The folder of the refs may be new, so the one above it is synced too.
+	for _, dir := range []string{keptRefPrefix, "refs"} {
+		if err := g.sync(filepath.Join(g.storeDir(), dir)); err != nil {
+			return kept, fmt.Errorf("sync the refs of recorded commits: %w", err)
+		}
+	}
 	return kept, nil
 }
 
-// PackKeepingOldPacks packs like PackLooseObjects and deletes no old pack.
+// writeKeptRef gives the commit h its ref. go-git writes a ref in its place and
+// syncs nothing, so a power loss can leave an empty file there, and then no list
+// of refs can be read. This one is on the disk before it gets its name.
+func (g *GCStore) writeKeptRef(h plumbing.Hash) error {
+	st, ok := g.repo.repo.Storer.(*filesystem.Storage)
+	if !ok {
+		return fmt.Errorf("not a store on disk: %T", g.repo.repo.Storer)
+	}
+	fs := st.Filesystem()
+	if err := util.WriteFile(fs, gcStageRef, []byte(h.String()+"\n"), 0o666); err != nil {
+		return err
+	}
+	if err := g.sync(filepath.Join(g.storeDir(), gcStageRef)); err != nil {
+		return err
+	}
+	return fs.Rename(gcStageRef, keptRefPrefix+h.String())
+}
+
+// PackKeepingOldPacks packs like PackLooseObjects. It deletes an old pack only
+// when the new one holds all of its objects.
 func (g *GCStore) PackKeepingOldPacks(_ context.Context) error {
 	return g.repack(false)
 }
@@ -80,12 +113,35 @@ func reachedCommits(st storer.Storer) (map[plumbing.Hash]bool, error) {
 		if ref.Type() != plumbing.HashReference {
 			return nil
 		}
-		return walkCommits(st, ref.Hash(), reached)
+		h, isCommit, err := commitOf(st, ref.Hash())
+		if err != nil || !isCommit {
+			return err
+		}
+		return walkCommits(st, h, reached)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("walk refs: %w", err)
 	}
 	return reached, nil
+}
+
+// commitOf follows tags from h to the commit that they name. A ref can also lead
+// to something else; packing looks at that by itself.
+func commitOf(st storer.EncodedObjectStorer, h plumbing.Hash) (plumbing.Hash, bool, error) {
+	for {
+		obj, err := st.EncodedObject(plumbing.AnyObject, h)
+		if err != nil {
+			return h, false, fmt.Errorf("read object %s: %w", h, err)
+		}
+		if obj.Type() != plumbing.TagObject {
+			return h, obj.Type() == plumbing.CommitObject, nil
+		}
+		tag, err := object.DecodeTag(st, obj)
+		if err != nil {
+			return h, false, fmt.Errorf("read tag %s: %w", h, err)
+		}
+		h = tag.Target
+	}
 }
 
 // walkCommits adds the commit at from and all its ancestors to seen.

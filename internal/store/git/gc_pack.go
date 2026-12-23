@@ -10,10 +10,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-billy/v5/util"
 	gogit "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/cache"
+	"github.com/go-git/go-git/v5/plumbing/format/idxfile"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
@@ -25,8 +27,8 @@ const gcStageDir = "gc-new-pack"
 var packPath = filepath.Join("objects", "pack")
 
 // repack puts every object that a ref reaches into one new pack, and then
-// deletes the loose objects that are in it and, with deleteOldPacks, the old
-// packs.
+// deletes the loose objects that are in it and the old packs. Without
+// deleteOldPacks an old pack goes only when the new one holds all of its objects.
 //
 // go-git deletes loose objects before the new pack has its index and its name,
 // and syncs nothing. So go-git only makes the pack here, in a folder of its own.
@@ -53,6 +55,9 @@ func (g *GCStore) repack(deleteOldPacks bool) error {
 		return fmt.Errorf("repack objects: %w", err)
 	}
 	if err := repo.RepackObjects(&gogit.RepackConfig{}); err != nil {
+		if damaged := g.damagedFile(plan.packed); damaged != nil {
+			return damaged
+		}
 		return fmt.Errorf("repack objects: %w", err)
 	}
 
@@ -75,10 +80,16 @@ func (g *GCStore) repack(deleteOldPacks bool) error {
 			return fmt.Errorf("delete packed loose object %s: %w", h, err)
 		}
 	}
-	if !deleteOldPacks {
-		return nil
-	}
 	for _, h := range plan.oldPacks {
+		if !deleteOldPacks {
+			replaced, err := allIn(fs, h, plan.packed)
+			if err != nil {
+				return fmt.Errorf("read the index of old pack %s: %w", h, err)
+			}
+			if !replaced {
+				continue
+			}
+		}
 		if err := st.DeleteOldObjectPackAndIndex(h, time.Time{}); err != nil {
 			return fmt.Errorf("delete old pack %s: %w", h, err)
 		}
@@ -99,6 +110,9 @@ func (g *GCStore) publish(pack plumbing.Hash, written *filesystem.Storage, packe
 	}
 	for h := range packed {
 		if err := readBack(written, h); err != nil {
+			if damaged := g.damagedFile(map[plumbing.Hash]bool{h: true}); damaged != nil {
+				return damaged
+			}
 			return fmt.Errorf("the new pack does not give object %s back, nothing was deleted: %w", h, err)
 		}
 	}
@@ -118,6 +132,63 @@ func (g *GCStore) publish(pack plumbing.Hash, written *filesystem.Storage, packe
 		if err := g.sync(filepath.Join(g.storeDir(), dir)); err != nil {
 			return fmt.Errorf("sync the new pack: %w", err)
 		}
+	}
+	return nil
+}
+
+// allIn says whether every object of the pack is one of these.
+func allIn(fs billy.Filesystem, pack plumbing.Hash, objects map[plumbing.Hash]bool) (bool, error) {
+	f, err := fs.Open(filepath.Join(packPath, fmt.Sprintf("pack-%s.idx", pack)))
+	if err != nil {
+		return false, err
+	}
+	defer f.Close() //nolint:errcheck // nothing was written
+	idx := idxfile.NewMemoryIndex()
+	if err := idxfile.NewDecoder(f).Decode(idx); err != nil {
+		return false, err
+	}
+	entries, err := idx.Entries()
+	if err != nil {
+		return false, err
+	}
+	defer entries.Close() //nolint:errcheck // nothing was written
+	for {
+		e, err := entries.Next()
+		if errors.Is(err, io.EOF) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !objects[e.Hash] {
+			return false, nil
+		}
+	}
+}
+
+// damagedFile looks for a single object file that does not hold what its id
+// says, and returns an error that says what to do about it. It returns nil when
+// each of these objects that has such a file is in order.
+func (g *GCStore) damagedFile(objects map[plumbing.Hash]bool) error {
+	fs := g.repo.repo.Storer.(*filesystem.Storage).Filesystem()
+	for h := range objects {
+		name := filepath.Join("objects", h.String()[:2], h.String()[2:])
+		if _, err := fs.Lstat(name); err != nil {
+			continue // it is in a pack
+		}
+		// A store reads single files first until it has read its packs.
+		damage := readBack(filesystem.NewStorage(fs, cache.NewObjectLRUDefault()), h)
+		if damage == nil {
+			continue
+		}
+		advice := "Put the file back from a copy of .mgit, if there is one"
+		packs := filesystem.NewStorage(fs, cache.NewObjectLRUDefault())
+		_ = packs.HasEncodedObject(plumbing.ZeroHash) // reads the packs' indexes; no object has this id
+		if readBack(packs, h) == nil {
+			advice = "An old pack holds a good copy: move that file out of .mgit and run gc again"
+		}
+		return fmt.Errorf("object %s is damaged, nothing was deleted. Its file is %s. %s: %w",
+			h, filepath.Join(g.storeDir(), name), advice, damage)
 	}
 	return nil
 }
@@ -208,8 +279,11 @@ func syncPath(path string) error {
 		return syncDir(path)
 	}
 	// A pack is read-only, and Windows syncs only what is open for writing.
-	if err := os.Chmod(path, 0o600); err != nil {
-		return err
+	mode := info.Mode().Perm()
+	if mode&0o200 == 0 {
+		if err := os.Chmod(path, 0o600); err != nil {
+			return err
+		}
 	}
 	f, err := os.OpenFile(path, os.O_RDWR, 0) //nolint:gosec // a path inside the store
 	if err != nil {
@@ -218,5 +292,5 @@ func syncPath(path string) error {
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Chmod(path, 0o444) //nolint:gosec // as git leaves its packs
+	return os.Chmod(path, mode)
 }

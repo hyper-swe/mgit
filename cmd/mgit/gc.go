@@ -48,7 +48,7 @@ func gcCmd() *cobra.Command {
 			}
 			if result.Incomplete > 0 {
 				_, _ = fmt.Fprintf(os.Stdout,
-					"%d recorded commits are not complete in this store; no old pack was deleted\n", result.Incomplete)
+					"%d recorded commits cannot be packed: a part of them is missing in this store, or they hold a link or a submodule. What the store has of them stays\n", result.Incomplete)
 			}
 			return nil
 		},
