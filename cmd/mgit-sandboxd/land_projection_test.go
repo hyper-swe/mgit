@@ -45,6 +45,9 @@ func newProjectionFixtureMode(t *testing.T, mode string) projectionFixture {
 		require.NoError(t, os.Remove(filepath.Join(root, "existing.txt")))
 		require.NoError(t, os.Symlink("base-link", filepath.Join(root, "existing.txt")))
 	}
+	if mode == "generated" {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(landingDoc("base")), 0600))
+	}
 	repo, err := gitstore.Init(root, clock)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = repo.Close() })
@@ -70,6 +73,15 @@ func newProjectionFixtureMode(t *testing.T, mode string) projectionFixture {
 	require.NoError(t, os.WriteFile(filepath.Join(guest, "existing.txt"), []byte("guest\n"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(guest, "new.txt"), []byte("new\n"), 0600))
 	gws := gitstore.NewWorktreeStore(gr)
+	switch mode {
+	case "generated":
+		require.NoError(t, gitstore.RecordGeneratedPaths(native, []string{"AGENTS.md"}))
+		require.NoError(t, os.WriteFile(filepath.Join(native, "AGENTS.md"), []byte(landingDoc("host")), 0600))
+		require.NoError(t, os.WriteFile(filepath.Join(guest, "AGENTS.md"), []byte(landingDoc("commit")), 0600))
+		require.NoError(t, gws.Add(ctx, "AGENTS.md"))
+	case "deleted":
+		require.NoError(t, os.Remove(filepath.Join(guest, "existing.txt")))
+	}
 	require.NoError(t, gws.Add(ctx, "existing.txt"))
 	require.NoError(t, gws.Add(ctx, "new.txt"))
 	tip, err := gitstore.NewCommitStore(gr).CreateCommit(ctx, &model.Commit{AgentID: "test", Message: "test: guest"})
@@ -88,11 +100,11 @@ func TestLandProjection_NativeDeliveryAndRetry(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(f.native, "unrelated.txt"), []byte("host only\n"), 0600))
 	require.NoError(t, f.p.FastForward(ctx, "MGIT-317", f.tip))
 	for path, want := range map[string]string{"existing.txt": "guest\n", "new.txt": "new\n"} {
-		b, err := os.ReadFile(filepath.Join(f.native, path)) //nolint:gosec // G304: fixed fixture paths
+		b, err := readProjectionFile(f.native, path)
 		require.NoError(t, err)
 		require.Equal(t, want, string(b))
 	}
-	b, err := os.ReadFile(filepath.Join(f.root, "existing.txt"))
+	b, err := readProjectionFile(f.root, "existing.txt")
 	require.NoError(t, err)
 	require.Equal(t, "base\n", string(b))
 	_, err = os.Stat(filepath.Join(f.root, "new.txt"))
@@ -141,12 +153,12 @@ func TestLandProjection_RefusesHostEditsAndCollisions(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, f.base, b.HeadCommit)
 			if kind == "modified" {
-				b, err := os.ReadFile(filepath.Join(f.native, "existing.txt"))
+				b, err := readProjectionFile(f.native, "existing.txt")
 				require.NoError(t, err)
 				require.Equal(t, "host edit\n", string(b))
 			}
 			if kind == "untracked collision" {
-				b, err := os.ReadFile(filepath.Join(f.native, "new.txt"))
+				b, err := readProjectionFile(f.native, "new.txt")
 				require.NoError(t, err)
 				require.Equal(t, "host untracked\n", string(b))
 			}
@@ -185,7 +197,7 @@ func TestLandProjection_NormalRootAndMissingBinding(t *testing.T) {
 	require.NoError(t, f.idx.DeleteWorktree(ctx, f.native))
 	f.p.resolver = projectionResolver{f.root}
 	require.NoError(t, f.p.FastForward(ctx, "MGIT-317", f.tip))
-	b, err := os.ReadFile(filepath.Join(f.root, "new.txt"))
+	b, err := readProjectionFile(f.root, "new.txt")
 	require.NoError(t, err)
 	require.Equal(t, "new\n", string(b))
 	head, err := f.repo.Head()
@@ -211,13 +223,13 @@ func TestLandProjection_RetryAfterConflictCleanup(t *testing.T) {
 	adapter := landAdapter{svc: projectionSummaryStub{}, projection: f.p}
 	_, _, err := adapter.Land(ctx, "MGIT-317")
 	require.Error(t, err)
-	data, err := os.ReadFile(filepath.Join(f.native, "existing.txt"))
+	data, err := readProjectionFile(f.native, "existing.txt")
 	require.NoError(t, err)
 	require.Equal(t, "unrelated host edit\n", string(data))
 	require.NoError(t, os.WriteFile(filepath.Join(f.native, "existing.txt"), []byte("base\n"), 0600))
 	_, _, err = adapter.Land(ctx, "MGIT-317")
 	require.NoError(t, err, "cleaning host state must make the public land retry finish projection")
-	data, err = os.ReadFile(filepath.Join(f.native, "new.txt"))
+	data, err = readProjectionFile(f.native, "new.txt")
 	require.NoError(t, err)
 	require.Equal(t, "new\n", string(data))
 }
@@ -260,16 +272,16 @@ func TestLandProjection_RelativeRegistration(t *testing.T) {
 				b, getErr := gitstore.NewBranchStore(f.repo).GetBranch(ctx, model.TaskBranchName("MGIT-317"))
 				require.NoError(t, getErr)
 				require.Equal(t, f.base, b.HeadCommit)
-				data, readErr := os.ReadFile(filepath.Join(f.native, "existing.txt"))
+				data, readErr := readProjectionFile(f.native, "existing.txt")
 				require.NoError(t, readErr)
 				require.Equal(t, "base\n", string(data))
 				return
 			}
 			require.NoError(t, err)
-			data, err := os.ReadFile(filepath.Join(f.native, "new.txt"))
+			data, err := readProjectionFile(f.native, "new.txt")
 			require.NoError(t, err)
 			require.Equal(t, "new\n", string(data))
-			data, err = os.ReadFile(filepath.Join(f.root, "existing.txt"))
+			data, err = readProjectionFile(f.root, "existing.txt")
 			require.NoError(t, err)
 			require.Equal(t, "base\n", string(data))
 			require.NoError(t, f.p.Check(ctx, "MGIT-317"))
@@ -297,7 +309,7 @@ func TestLandProjection_DivergenceExplainsRetainedCommit(t *testing.T) {
 	b, err := gitstore.NewBranchStore(f.repo).GetBranch(ctx, model.TaskBranchName("MGIT-317"))
 	require.NoError(t, err)
 	require.Equal(t, hostTip, b.HeadCommit)
-	data, err := os.ReadFile(filepath.Join(f.native, "host-only.txt"))
+	data, err := readProjectionFile(f.native, "host-only.txt")
 	require.NoError(t, err)
 	require.Equal(t, "host commit\n", string(data))
 	_, err = os.Stat(filepath.Join(f.native, "new.txt"))
@@ -355,10 +367,10 @@ func TestLandProjection_RecoveryUsesAdmittedNativeCheckpoint(t *testing.T) {
 			_, err = restore.Unstage(ctx, []string{"existing.txt"})
 			require.NoError(t, err)
 			require.NoError(t, f.p.FastForward(ctx, "MGIT-317", f.tip))
-			data, err := os.ReadFile(backup) //nolint:gosec // G304: fixed file in this test-owned native fixture or its backup
+			data, err := readProjectionFile(filepath.Dir(backup), "backup")
 			require.NoError(t, err)
 			require.Equal(t, "preserve host\n", string(data))
-			data, err = os.ReadFile(filepath.Join(f.native, "existing.txt"))
+			data, err = readProjectionFile(f.native, "existing.txt")
 			require.NoError(t, err)
 			require.Equal(t, "guest\n", string(data))
 		})
@@ -374,4 +386,13 @@ func TestLandProjection_RecoveryCannotInventAdmission(t *testing.T) {
 	require.NotContains(t, err.Error(), "RECOVERY-1")
 	require.NotContains(t, err.Error(), "new empty directory")
 	require.NotContains(t, err.Error(), "run mgit restore")
+}
+
+func readProjectionFile(dir string, parts ...string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(filepath.Join(parts...))
 }

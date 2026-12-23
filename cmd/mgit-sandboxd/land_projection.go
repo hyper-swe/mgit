@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/sandboxd/worktreesync"
 	"github.com/hyper-swe/mgit/internal/service"
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
 	"github.com/hyper-swe/mgit/internal/store/index"
@@ -29,6 +30,20 @@ type landProjection struct {
 func (p *landProjection) guard(fn func() error) error {
 	store := filepath.Join(p.repoRoot, ".mgit")
 	return lock.NewGuarder(store, service.LockTimeoutFromConfig(filepath.Join(store, "config.json"))).Guard(fn)
+}
+
+// Pass the locked record through the synchronous importer to its brancher.
+// The shared projection itself holds no per-call state.
+type syncRecordKey struct{}
+
+func (p *landProjection) guardPublication(ctx context.Context, task string, run func(context.Context) error) error {
+	publish := func(dir string) error {
+		return p.guard(func() error { return run(context.WithValue(ctx, syncRecordKey{}, dir)) })
+	}
+	if locker, ok := p.resolver.(model.SyncRecordLocker); ok {
+		return locker.WithSyncRecord(ctx, task, publish)
+	}
+	return publish("")
 }
 
 // target opens a task-scoped view only after host registry and linked marker
@@ -86,7 +101,7 @@ func (p *landProjection) target(ctx context.Context, task string) (*gitstore.Rep
 
 // FastForward publishes only verified objects through a task-scoped native view.
 func (p *landProjection) FastForward(ctx context.Context, task, tip string) error {
-	return p.guard(func() error { return p.fastForwardLocked(ctx, task, tip) })
+	return p.guardPublication(ctx, task, func(ctx context.Context) error { return p.fastForwardLocked(ctx, task, tip) })
 }
 
 func (p *landProjection) fastForwardLocked(ctx context.Context, task, tip string) error {
@@ -146,6 +161,33 @@ func (p *landProjection) publish(ctx context.Context, repo *gitstore.Repository,
 			delivered = append(delivered, r.CommitRecord)
 		}
 	}
+	// Only pending guest commits on this lineage advance the record.
+	// Check may have published a newer native tip with unrelated host edits.
+	dir, _ := ctx.Value(syncRecordKey{}).(string)
+	if len(delivered) > 0 && dir != "" {
+		info, err := p.resolver.Status(ctx, task)
+		if err != nil {
+			return err
+		}
+		err = worktreesync.RecordLanding(dir, func(common worktreesync.Manifest) error {
+			store := gitstore.NewMergeStore(repo)
+			// A first publication advances an absent record or a matching
+			// guest parent. Keep any other version: even with unchanged
+			// HEAD, a sync may already have delivered uncommitted edits.
+			for _, r := range delivered {
+				if r.SandboxID != nil && *r.SandboxID != info.ID {
+					continue
+				}
+				if err := store.VisitLandedChanges(ctx, r.CommitHash, common.CanReplay, common.RecordChange); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("record landed changes: %w", err)
+		}
+	}
 	return p.idx.RecordDelivered(ctx, delivered)
 }
 
@@ -153,7 +195,7 @@ func (p *landProjection) publish(ctx context.Context, repo *gitstore.Repository,
 // publisher. A durable ledger append is not proof of delivery, nor a reason to
 // wedge retries. A newer native tip is preserved, never rewound.
 func (p *landProjection) Check(ctx context.Context, task string) error {
-	return p.guard(func() error {
+	return p.guardPublication(ctx, task, func(ctx context.Context) error {
 		repo, err := p.target(ctx, task)
 		if err != nil {
 			return err

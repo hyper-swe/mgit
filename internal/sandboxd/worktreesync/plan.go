@@ -10,8 +10,8 @@
 // crosses therefore goes through internal/sandboxd/staging's invariants,
 // enforced host-side before the guest can act on them.
 //
-// WHAT THIS PACKAGE DECIDES. Given three views of the tree — what the host
-// last DELIVERED, what the host HAS now, and what the GUEST currently has —
+// WHAT THIS PACKAGE DECIDES. Given three views of the tree — the last version
+// both sides had, what the host HAS now, and what the GUEST currently has —
 // it computes which paths may be updated, which deleted, and which are
 // conflicts. That decision is backend-independent; only applying it differs
 // (a host-side directory write where the guest's worktree is a shared host
@@ -22,20 +22,12 @@ package worktreesync
 
 import (
 	"io/fs"
+	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
-
-// storePrefix is the guest's private mgit store, which sync never touches.
-//
-// The guest commits INTO it and land carries those commits back out; a sync
-// that overwrote it would destroy exactly the work the airlock exists to
-// deliver. It is out of scope rather than a conflict — there is nothing for a
-// caller to resolve. Refs: SEC-03, MGIT-71
-const storePrefix = ".mgit/"
-
-// storeRoot is the store directory itself (the prefix without its separator).
-const storeRoot = ".mgit"
 
 // Entry is one path's identity in a tree: content hash plus mode. The mode
 // participates because an executable bit is a real edit.
@@ -60,6 +52,22 @@ const (
 	// independently created. Overwriting would destroy guest work that was
 	// never delivered.
 	ReasonCreatedInGuest Reason = "created in the guest; the host now has a file of the same name"
+
+	// The reasons below are about where a path leads in the guest's tree, not
+	// about its content, so --force does not resolve them.
+
+	// ReasonFolderReplaced is set when a folder of the path is a link or a
+	// file in the guest.
+	ReasonFolderReplaced Reason = "a folder of this path is not a folder in the guest; --force does not change this"
+	// ReasonFolderInGuest is set when the guest has a folder with content where
+	// the host has a file or a link.
+	ReasonFolderInGuest Reason = "the guest has a folder with content under this name; --force does not change this"
+	// ReasonNotListed is set when the guest's tree holds an entry its listing
+	// does not name: it was just made, or its name differs only in letter case.
+	ReasonNotListed Reason = "the guest has another entry under this name, just made or spelled differently; --force does not change this"
+	// ReasonFolderSpelled is set when the guest's disk takes a folder of the path
+	// for one that is spelled differently and holds content of the guest's own.
+	ReasonFolderSpelled Reason = "the guest has a folder of this path under another spelling, with content of its own; --force does not change this"
 )
 
 // Conflict is one path the sync will not touch, and why.
@@ -72,6 +80,8 @@ type Conflict struct {
 	// host-deleted path died in Apply on a stat of the candidate tree.
 	// Refs: MGIT-167
 	HostAbsent bool
+	// Fixed marks a conflict that --force does not override.
+	Fixed bool
 }
 
 // Plan is the computed sync: an all-or-nothing set of updates and deletes, or
@@ -85,24 +95,46 @@ type Plan struct {
 	// are still listed — the overwritten paths belong in the audit record.
 	Conflicts []Conflict
 
-	forced bool
+	// GuestOnly names kept guest files, not work to apply.
+	GuestOnly []string
+	// reconcile advances the record even if nothing needs copying.
+	reconcile bool
+	forced    bool
+	// create holds the updates the guest's listing has no entry for. They are
+	// created and never opened, so an entry made there meanwhile is kept.
+	create map[string]bool
 }
 
 // Empty reports whether there is nothing to do.
 func (p Plan) Empty() bool {
-	return len(p.Update) == 0 && len(p.Delete) == 0 && len(p.Conflicts) == 0
+	return !p.reconcile && len(p.Update) == 0 && len(p.Delete) == 0 && len(p.Conflicts) == 0
 }
 
 // Blocked reports whether conflicts prevent this plan from being applied. A
-// forced plan is never blocked.
-func (p Plan) Blocked() bool { return !p.forced && len(p.Conflicts) > 0 }
+// forced plan is blocked only by a conflict that force does not override.
+func (p Plan) Blocked() bool {
+	if !p.forced {
+		return len(p.Conflicts) > 0
+	}
+	return hasFixed(p.Conflicts)
+}
+
+func hasFixed(conflicts []Conflict) bool {
+	for _, c := range conflicts {
+		if c.Fixed {
+			return true
+		}
+	}
+	return false
+}
 
 // Overridden lists the paths a forced plan overwrites despite guest-side
-// changes. Empty unless the plan was forced. Every one of these is audited:
+// changes. Empty unless the plan was forced and can be applied. Every one of
+// these is audited:
 // destroying un-landed work silently is the failure this package exists to
 // avoid, and --force does not make it acceptable to do so unrecorded.
 func (p Plan) Overridden() []string {
-	if !p.forced {
+	if !p.forced || p.Blocked() {
 		return nil
 	}
 	out := make([]string, 0, len(p.Conflicts))
@@ -116,7 +148,7 @@ func (p Plan) Overridden() []string {
 // (deletes stay deletes), keeping the conflict list for the audit record.
 func (p Plan) Forced() Plan {
 	out := Plan{Update: append([]string(nil), p.Update...), Delete: append([]string(nil), p.Delete...),
-		Conflicts: p.Conflicts, forced: true}
+		Conflicts: p.Conflicts, GuestOnly: p.GuestOnly, reconcile: p.reconcile, forced: true, create: p.create}
 	for _, c := range p.Conflicts {
 		// A conflict is an update unless the host no longer has the path, in
 		// which case honoring the host means deleting it. Refs: MGIT-167
@@ -131,45 +163,58 @@ func (p Plan) Forced() Plan {
 	return out
 }
 
-// Compute classifies every path across the three views and returns the plan.
-//
-// The classification IS the collision policy (ADR-011):
-//
-//   - host changed, guest untouched  -> update (the capability being added)
-//   - host changed, guest modified   -> CONFLICT (never clobber un-landed work)
-//   - host deleted, guest untouched  -> delete
-//   - host deleted, guest modified   -> CONFLICT (deletion is as destructive)
-//   - host added, absent in guest    -> update
-//   - host added, guest has the name -> CONFLICT
-//   - guest-created, host never had  -> UNTOUCHED, always
-//   - host unchanged                 -> nothing, whatever the guest did
-//
-// The last two matter most. "Guest-created is untouched" is what keeps
-// node_modules and build caches alive across syncs — a naive tree match would
-// delete them every round. "Host unchanged is nothing" is what makes an
-// automatic pre-exec sync affordable, and it means the guest may edit its copy
-// freely without ever colliding with a sync that carries no host change.
-// Refs: MGIT-71, ADR-011
+// sameVersion compares tracked content, not local read/write permissions.
+// Links carry a digest of their target text. Check type separately because
+// a regular file can contain the exact bytes used to hash a link.
+func sameVersion(a, b Entry) bool {
+	if a.Mode.Type() != b.Mode.Type() || a.Hash != b.Hash {
+		return false
+	}
+	return a.Mode.IsRegular() && a.Mode&0100 == b.Mode&0100 || a.Mode.Type() == fs.ModeSymlink
+}
+
+// Compute compares each side with the last version both had. A host
+// change can overwrite an untouched guest copy, but not a divergent edit.
+// Equal independent changes need only a record update. Refs: ADR-011
 func Compute(delivered, host, guest Manifest) Plan {
-	var plan Plan
-	for path, hostEntry := range host {
+	plan := Plan{create: map[string]bool{}}
+	for path, h := range host {
 		if skipPath(path) {
 			continue
 		}
-		deliveredEntry, wasDelivered := delivered[path]
-		if wasDelivered && deliveredEntry == hostEntry {
-			continue // the host has not changed this path; nothing to carry
+		d, known := delivered[path]
+		g, present := guest[path]
+		if known && d == h {
+			continue
 		}
-		guestEntry, inGuest := guest[path]
 		switch {
-		case !wasDelivered && inGuest:
-			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonCreatedInGuest})
-		case wasDelivered && inGuest && guestEntry != deliveredEntry:
-			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonModifiedInGuest})
-		default:
+		case !present || (known && sameVersion(g, d)):
 			plan.Update = append(plan.Update, path)
+			if !present {
+				plan.create[path] = true
+			}
+		case sameVersion(h, g):
+			plan.reconcile = true
+		case known && sameVersion(h, d):
+			// Publication changed only host permissions. Keep the guest edit.
+			continue
+		case !known:
+			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonCreatedInGuest})
+		default:
+			plan.Conflicts = append(plan.Conflicts, Conflict{Path: path, Reason: ReasonModifiedInGuest})
 		}
 	}
+	for path, g := range guest {
+		if skipPath(path) {
+			continue
+		}
+		h, onHost := host[path]
+		d, known := delivered[path]
+		if (!onHost && !known) || (known && onHost && sameVersion(h, d) && !sameVersion(g, d)) {
+			plan.GuestOnly = append(plan.GuestOnly, path)
+		}
+	}
+	sort.Strings(plan.GuestOnly)
 	plan.appendDeletes(delivered, host, guest)
 	sort.Strings(plan.Update)
 	sort.Strings(plan.Delete)
@@ -191,8 +236,8 @@ func (p *Plan) appendDeletes(delivered, host, guest Manifest) {
 		guestEntry, inGuest := guest[path]
 		switch {
 		case !inGuest:
-			continue // already gone in the guest too
-		case guestEntry != deliveredEntry:
+			p.reconcile = true // forget the old identity before a guest recreation
+		case !sameVersion(guestEntry, deliveredEntry):
 			p.Conflicts = append(p.Conflicts, Conflict{Path: path, Reason: ReasonModifiedInGuest, HostAbsent: true})
 		default:
 			p.Delete = append(p.Delete, path)
@@ -201,8 +246,15 @@ func (p *Plan) appendDeletes(delivered, host, guest Manifest) {
 }
 
 // skipPath reports whether a path is out of sync's scope entirely.
+//
+// The guest commits INTO its private .mgit store and land carries those commits
+// back out; a sync that overwrote it would destroy exactly the work the airlock
+// exists to deliver. It is out of scope rather than a conflict: there is nothing
+// for a caller to resolve. Refs: SEC-03, MGIT-71
 func skipPath(path string) bool {
 	// .git at the root is the repository the guest was given (FEAT-6.114.1):
 	// the guest's own, never host content.
-	return path == storeRoot || strings.HasPrefix(path, storePrefix) || path == ".git" || strings.HasPrefix(path, ".git/")
+	// A name that some disk takes for one of the two counts as well.
+	top, _, _ := strings.Cut(filepath.ToSlash(path), "/")
+	return gittree.Reserved(top)
 }

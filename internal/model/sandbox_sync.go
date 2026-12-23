@@ -36,10 +36,12 @@ type WorktreeSyncConflict struct {
 // a delivery: every field is qualified by DryRun, which is recorded rather
 // than inferred. Refs: MGIT-76, FR-17.40, ADR-011
 type WorktreeSyncReport struct {
-	Updated    []string               `json:"updated,omitempty"`    // paths delivered into the guest
-	Deleted    []string               `json:"deleted,omitempty"`    // paths removed from the guest
-	Overridden []string               `json:"overridden,omitempty"` // guest changes destroyed by Force
-	Conflicts  []WorktreeSyncConflict `json:"conflicts,omitempty"`  // paths that block (or that Force overwrote)
+	GuestOnly      []string               `json:"guest_only,omitempty"` // files added or edited only in the guest
+	GuestOnlyTotal int                    `json:"guest_only_total,omitempty"`
+	Updated        []string               `json:"updated,omitempty"`    // paths delivered into the guest
+	Deleted        []string               `json:"deleted,omitempty"`    // paths removed from the guest
+	Overridden     []string               `json:"overridden,omitempty"` // guest changes destroyed by Force
+	Conflicts      []WorktreeSyncConflict `json:"conflicts,omitempty"`  // paths that block (or that Force overwrote)
 	// Skipped records a genuine no-op: the host worktree is unchanged since
 	// delivery, established by a manifest comparison rather than by re-staging
 	// blindly. Reported explicitly so an unchanged worktree says so instead of
@@ -97,6 +99,7 @@ func (r WorktreeSyncReport) Bound(limit int) WorktreeSyncReport {
 	// Recomputing from the lists made a second Bound overwrite 40,000 with
 	// the cap, and invent a cap for lists that were never shortened — the
 	// exact under-report this field exists to prevent. Refs: MGIT-173
+	out.GuestOnlyTotal = max(r.GuestOnlyTotal, len(r.GuestOnly))
 	out.UpdatedTotal = max(r.UpdatedTotal, len(r.Updated))
 	out.DeletedTotal = max(r.DeletedTotal, len(r.Deleted))
 	out.OverriddenTotal = max(r.OverriddenTotal, len(r.Overridden))
@@ -104,6 +107,7 @@ func (r WorktreeSyncReport) Bound(limit int) WorktreeSyncReport {
 	if limit <= 0 {
 		return out
 	}
+	out.GuestOnly, out.Truncated = capPaths(r.GuestOnly, limit, out.Truncated)
 	out.Updated, out.Truncated = capPaths(r.Updated, limit, out.Truncated)
 	out.Deleted, out.Truncated = capPaths(r.Deleted, limit, out.Truncated)
 	out.Overridden, out.Truncated = capPaths(r.Overridden, limit, out.Truncated)
@@ -165,4 +169,11 @@ type GuestViewReport struct {
 // what it reads for the paths last delivered to it. Refs: MGIT-164
 type GuestViewVerifier interface {
 	VerifyGuestView(ctx context.Context, sandboxID string) (*GuestViewReport, error)
+}
+
+// SyncRecordLocker serializes publication with sync. The callback receives
+// the host state directory, or "" for a sandbox without a live shared tree.
+// The service takes a task ID and the backend takes its resolved sandbox ID.
+type SyncRecordLocker interface {
+	WithSyncRecord(context.Context, string, func(string) error) error
 }

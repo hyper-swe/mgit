@@ -111,6 +111,7 @@ func (m *Manager) syncLocked(ctx context.Context, sb *sandbox, opts model.Worktr
 		DryRun:           opts.DryRun,
 	})
 	if err != nil {
+		m.recordRefusedSync(sb, opts, err)
 		return refusalReport(err), err
 	}
 	report := toReport(res)
@@ -129,6 +130,24 @@ func (m *Manager) syncLocked(ctx context.Context, sb *sandbox, opts model.Worktr
 	return report, nil
 }
 
+// recordRefusedSync logs a sync that delivered nothing it can vouch for. A
+// refusal wrote nothing; another failure may have come during the write, and
+// this line is then the only trace of it. A dry run refused nothing.
+func (m *Manager) recordRefusedSync(sb *sandbox, opts model.WorktreeSyncOptions, err error) {
+	if opts.DryRun {
+		return
+	}
+	event, msg := "sync_failed", "worktree sync failed; nothing was written"
+	switch {
+	case errors.Is(err, worktreesync.ErrConflict):
+		event, msg = "sync_refused", "worktree sync refused; nothing was written"
+	case worktreesync.MayHaveWritten(err):
+		msg = "worktree sync failed; the guest's tree may be partly updated"
+	}
+	m.cfg.Logger.Warn(msg, "event", event, "sandbox_id", sb.info.ID,
+		"task_id", sb.info.TaskID, "force", opts.Force, "error", err.Error())
+}
+
 // refusalReport turns a conflict refusal into the classification that caused
 // it, so a caller does not have to re-run a dry run to learn which paths
 // diverged. Any other failure carries no classification. Refs: MGIT-76
@@ -137,13 +156,14 @@ func refusalReport(err error) *model.WorktreeSyncReport {
 	if !errors.As(err, &conflict) {
 		return nil
 	}
-	return &model.WorktreeSyncReport{Refused: true, Conflicts: toConflicts(conflict.Conflicts)}
+	return &model.WorktreeSyncReport{Refused: true, GuestOnly: conflict.GuestOnly, Conflicts: toConflicts(conflict.Conflicts)}
 }
 
 // toReport converts the backend-independent sync result into the model shape
 // the service and every caller above it speak.
 func toReport(res worktreesync.Result) *model.WorktreeSyncReport {
 	return &model.WorktreeSyncReport{
+		GuestOnly:  res.GuestOnly,
 		Updated:    worktreesync.SortedPaths(res.Updated),
 		Deleted:    worktreesync.SortedPaths(res.Deleted),
 		Overridden: worktreesync.SortedPaths(res.Overridden),
@@ -203,4 +223,25 @@ func (m *Manager) syncBeforeExec(ctx context.Context, sb *sandbox) error {
 	default:
 		return fmt.Errorf("exec refused: could not sync the host worktree: %w", err)
 	}
+}
+
+// WithSyncRecord holds syncMu before publication takes the repository
+// lock. A host operation must not wait under that lock for a guest to settle.
+func (m *Manager) WithSyncRecord(ctx context.Context, id string, publish func(string) error) error {
+	m.mu.Lock()
+	sb := m.sandboxes[id]
+	running := sb != nil && sb.info.State == model.StateRunning && !sb.reviewLease
+	m.mu.Unlock()
+	if !running {
+		return publish("")
+	}
+	sb.syncMu.Lock()
+	defer sb.syncMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !HasStagedTree(sb.dir) {
+		return publish("")
+	}
+	return publish(sb.dir)
 }

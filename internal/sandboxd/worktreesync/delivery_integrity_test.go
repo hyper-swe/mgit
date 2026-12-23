@@ -225,7 +225,7 @@ func TestRemoveForGuest_NonRegularPaths(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := tt.setup(t, dir)
-			require.NoError(t, removeForGuest(path))
+			require.NoError(t, removeAt(t, path))
 			tt.check(t, path)
 		})
 	}
@@ -249,7 +249,7 @@ func TestRemoveForGuest_Symlink_DoesNotTruncateItsTarget(t *testing.T) {
 	link := filepath.Join(dir, "link")
 	require.NoError(t, os.Symlink(target, link))
 
-	require.NoError(t, removeForGuest(link))
+	require.NoError(t, removeAt(t, link))
 
 	got, err := os.ReadFile(target) //nolint:gosec // a t.TempDir path this test wrote
 	require.NoError(t, err, "the target must survive the link's removal")

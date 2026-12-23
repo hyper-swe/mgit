@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-23
+
+`linux_arm64` is build-verified and not boot-verified: its build, tests and
+vulnerability scan run in CI; mgit's release checks do not boot an arm64 guest.
+
+This release contains security fixes. We recommend that all users upgrade.
+
+After a sandbox commit reaches the host worktree, you can run the next
+command without forcing a sync.
+
+Before you upgrade, land or export the work in your sandboxes. Then stop the
+sandbox daemon of each repository with
+`mgit sandbox daemons stop --repo-root <repo>`. Stopping a daemon ends its
+sandboxes.
+
+### Changed
+
+- The control protocol is now version 9. This release refuses a sandbox
+  daemon left running from an earlier release, so it cannot land or export
+  work from that daemon's sandboxes. An earlier `mgit` is refused by the new
+  daemon in the same way.
+- `mgit sandbox sync` now names files added or edited only in the guest.
+  Sync keeps those changes in the guest. Use `--dry-run` to see the list
+  without applying changes.
+- `mgit work --sandbox` prints the routing tiers only when every hook, shim and
+  routing file was written. If one could not be written, it prints
+  `Command routing: INCOMPLETE` in place of the tiers and of the
+  `Routing: <id>=<tier>` lines. If only `CLAUDE.md` could not be written, it
+  prints a warning and the tiers.
+- `mgit work --sandbox --require-routing` stops before it starts the sandbox
+  when one of those hook, shim or routing files could not be written. This
+  counts the files of every agent, not only of the one named with `--agent`.
+  Before, it warned and went on.
+- mgit writes its agent files only inside the project. If `CLAUDE.md`,
+  `AGENTS.md` or an agent folder links to a place outside the project, mgit
+  leaves it unchanged and prints a warning that names it. If `docs` links
+  outside the project, `mgit docs generate` stops with an error.
+- `mgit checkout`, `mgit merge` and `mgit restore` refuse when a link is in the
+  place of a tracked folder. Put the folder back first.
+- Pipes, sockets and devices in the host worktree are left out of the sandbox
+  copy and of `mgit status`.
+- A project that tracks a name reserved for the repository or the mgit store
+  must rename it before sandbox work can land.
+
+### Fixed
+
+- A sandboxed command no longer fails with “worktree sync blocked by
+  guest-side changes” when the guest and host copies already match after
+  a commit. If both sides change a file differently, sync still names the
+  conflict and leaves both copies intact.
+
 ## [0.8.5] - 2026-12-19
 
 `linux_arm64` is build-verified and not boot-verified: its build, tests and

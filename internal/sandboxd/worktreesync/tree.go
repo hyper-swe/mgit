@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
-	"syscall"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/treefs"
 )
 
 // ErrConflict is returned when a blocked plan is handed to Apply. The
@@ -32,38 +32,43 @@ var ErrUnsafePath = errors.New("worktree sync path escapes the tree")
 // relative to root.
 //
 // The private store is skipped: it is the guest's own, and sync never touches
-// it (see storePrefix). A missing tree yields an empty manifest rather than an
+// it (see skipPath). A missing tree yields an empty manifest rather than an
 // error — a sandbox that has not been synced yet is an ordinary case.
 // Symlinks are recorded by their target rather than followed, so a link and
 // the file it points at are distinguishable and no link is traversed here.
+// Every entry is reached through real folders of the tree only.
+//
+// An entry of any other kind, such as a pipe, is recorded by its kind and never
+// opened: that could wait for ever, and the entry has no content to compare.
 // Refs: MGIT-71, SEC-03
 func BuildManifest(root string) (Manifest, error) {
 	out := Manifest{}
-	if _, err := os.Stat(root); os.IsNotExist(err) {
+	tree, err := treefs.Open(root)
+	if os.IsNotExist(err) {
 		return out, nil
 	}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil || rel == "." {
-			return err
-		}
-		if d.IsDir() {
-			if skipPath(rel) {
-				return filepath.SkipDir
+	if err != nil {
+		return nil, fmt.Errorf("worktree sync: read tree %s: %w", root, err)
+	}
+	defer func() { _ = tree.Close() }()
+	err = tree.Walk(func(e treefs.Entry) error {
+		if e.Info.IsDir() {
+			if skipPath(e.Path) {
+				return fs.SkipDir
 			}
 			return nil
 		}
-		if skipPath(rel) {
+		if skipPath(e.Path) {
 			return nil
 		}
-		entry, err := entryFor(path, d)
-		if err != nil {
-			return err
+		entry, err := settledEntry(e)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // removed since it was listed
 		}
-		out[rel] = entry
+		if err != nil {
+			return fmt.Errorf("%s: %w", e.Path, err)
+		}
+		out[e.Path] = entry
 		return nil
 	})
 	if err != nil {
@@ -72,81 +77,112 @@ func BuildManifest(root string) (Manifest, error) {
 	return out, nil
 }
 
+// settledEntry is entryFor for a tree that is in use: a program that saves by
+// renaming a new file over the old one replaces the entry between the look and
+// the open, so it is looked at again a few times.
+func settledEntry(e treefs.Entry) (Entry, error) {
+	const looks = 4
+	for look := 1; ; look++ {
+		entry, err := entryFor(e)
+		if !errors.Is(err, treefs.ErrChanged) || look == looks {
+			return entry, err
+		}
+		next, againErr := e.Again()
+		if againErr != nil {
+			return Entry{}, againErr
+		}
+		if next.Info.IsDir() {
+			return Entry{}, err // no file any more; the next listing walks it
+		}
+		e = next
+	}
+}
+
 // entryFor hashes one entry. A symlink is hashed by its TARGET TEXT, never by
 // following it: following would both leave the tree and conflate a link with
 // its contents.
-func entryFor(path string, d os.DirEntry) (Entry, error) {
-	info, err := d.Info()
-	if err != nil {
-		return Entry{}, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(path)
+func entryFor(e treefs.Entry) (Entry, error) {
+	mode := e.Info.Mode()
+	if mode&os.ModeSymlink != 0 {
+		target, err := e.Readlink()
 		if err != nil {
 			return Entry{}, err
 		}
 		sum := sha256.Sum256([]byte("symlink:" + target))
-		return Entry{Hash: hex.EncodeToString(sum[:]), Mode: info.Mode()}, nil
+		return Entry{Hash: hex.EncodeToString(sum[:]), Mode: mode}, nil
 	}
-	hash, err := hashFile(path)
+	if !mode.IsRegular() {
+		return Entry{Mode: mode}, nil
+	}
+	f, err := e.Open()
 	if err != nil {
 		return Entry{}, err
 	}
-	return Entry{Hash: hash, Mode: info.Mode().Perm()}, nil
-}
-
-// hashFile returns a file's SHA-256, streamed so a large file costs bounded
-// memory.
-func hashFile(path string) (string, error) {
-	f, err := os.Open(path) //nolint:gosec // path comes from walking a host-owned tree
-	if err != nil {
-		return "", err
-	}
 	defer func() { _ = f.Close() }()
+	// Streamed, so a large file costs bounded memory.
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+		return Entry{}, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return Entry{Hash: hex.EncodeToString(h.Sum(nil)), Mode: mode.Perm()}, nil
 }
 
-// Apply realizes a plan: it copies the named paths from the host's freshly
-// staged tree into the guest's tree and removes the named deletions.
+// Apply realizes a plan: it removes the named deletions from the guest's tree
+// and copies the named paths into it from the host's freshly staged tree.
 //
 // It refuses a BLOCKED plan outright, so the all-or-nothing guarantee cannot
 // be lost by a caller that forgets to check. It touches only what the plan
 // names — never the whole tree — which is what leaves guest-created paths
 // (node_modules, build caches) intact.
 //
-// Files are written to a temporary name and renamed into place, so a reader
-// sees the old content or the new one, never a partial write. Refs: MGIT-71
+// Deletions come first: a link the host turned into a folder must be gone
+// before the folder's files are written, and a renamed file whose new name
+// differs only in letter case must not remove what was just written.
+//
+// Every path is reached through real folders of the guest's tree only. A
+// folder that is something else by now is refused with ErrUnsafePath, also
+// after the checks Sync made. Refs: MGIT-71, SEC-03
 func Apply(stagedTree, guestTree string, plan Plan) error {
 	if plan.Blocked() {
 		return fmt.Errorf("%w: %d path(s)", ErrConflict, len(plan.Conflicts))
 	}
-	for _, rel := range plan.Update {
-		src, err := safeJoin(stagedTree, rel)
-		if err != nil {
-			return err
-		}
-		dst, err := safeJoin(guestTree, rel)
-		if err != nil {
-			return err
-		}
-		if err := copyInto(src, dst); err != nil {
-			return fmt.Errorf("worktree sync: deliver %s: %w", rel, err)
+	if len(plan.Update) > 0 {
+		if err := os.MkdirAll(guestTree, 0o750); err != nil {
+			return fmt.Errorf("worktree sync: open the guest tree: %w", err)
 		}
 	}
+	guest, err := treefs.Open(guestTree)
+	if os.IsNotExist(err) {
+		return nil // nothing to remove from, and nothing to write
+	}
+	if err != nil {
+		return fmt.Errorf("worktree sync: open the guest tree: %w", err)
+	}
+	defer func() { _ = guest.Close() }()
 	for _, rel := range plan.Delete {
-		dst, err := safeJoin(guestTree, rel)
-		if err != nil {
-			return err
+		if err := removeForGuest(guest, rel); err != nil {
+			return fmt.Errorf("worktree sync: remove %s: %w", rel, asUnsafe(err))
 		}
-		if err := removeForGuest(dst); err != nil {
-			return fmt.Errorf("worktree sync: remove %s: %w", rel, err)
+	}
+	folders := folderNames{tree: guest}
+	for _, rel := range plan.Update {
+		if err := folders.removeRenamedFolders(rel); err != nil {
+			return fmt.Errorf("worktree sync: rename a folder of %s: %w", rel, asUnsafe(err))
+		}
+		if err := copyInto(stagedTree, guest, rel, plan.create[rel]); err != nil {
+			return fmt.Errorf("worktree sync: deliver %s: %w", rel, asUnsafe(err))
 		}
 	}
 	return nil
+}
+
+// asUnsafe marks a path the tree refused, so callers classify it with
+// ErrUnsafePath and need not know treefs.
+func asUnsafe(err error) error {
+	if errors.Is(err, treefs.ErrPath) || errors.Is(err, treefs.ErrParent) || errors.Is(err, treefs.ErrChanged) {
+		return fmt.Errorf("%w: %w", ErrUnsafePath, err)
+	}
+	return err
 }
 
 // removeForGuest deletes a delivered path so that a RUNNING guest cannot read
@@ -172,75 +208,20 @@ func Apply(stagedTree, guestTree string, plan Plan) error {
 // name itself may linger briefly; that residual is documented rather than
 // papered over.
 //
-// ONLY A REGULAR FILE IS EMPTIED (MGIT-168). os.Truncate follows symlinks, so
-// emptying a LINK landed the truncate on the link's TARGET — a path the plan
-// never named — and a sync that had deleted only link.txt reported success
-// while real.txt survived as a zero-byte file. Nothing caught it: the
-// MGIT-164 read-back checks planned paths, deliberately, and the damaged one
-// was outside the plan by construction. A link has a stale NAME, never stale
-// CONTENT, so the MGIT-90 argument does not apply to it and unlinking it
-// directly loses nothing. Refs: MGIT-90, MGIT-76, MGIT-168, ADR-011
-func removeForGuest(path string) error {
-	if err := emptyRegularFile(path); err != nil {
+// ONLY A REGULAR FILE IS EMPTIED (MGIT-168). A link has a stale NAME, never
+// stale CONTENT, so the MGIT-90 argument does not apply to it and unlinking it
+// directly loses nothing. A path that is already gone is not an error: a guest
+// that removed the file itself must not fail the sync.
+// Refs: MGIT-90, MGIT-76, MGIT-168, ADR-011
+func removeForGuest(guest *treefs.Tree, rel string) error {
+	if err := guest.Empty(rel); err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return guest.Remove(rel)
 }
 
-// emptyRegularFile truncates path to zero bytes if, and only if, it is a
-// regular file — never through a link, never a directory.
-//
-// The kind is read with Lstat and then made BINDING at the open with
-// O_NOFOLLOW: the guest owns the tree this runs against and can swap an entry
-// for a symlink between the two calls, and a truncate that followed that link
-// would empty whatever host path it named. With O_NOFOLLOW such a swap gets
-// ELOOP, which is treated exactly like "not a regular file": skip the empty,
-// unlink the name. An entry that vanishes underneath is not an error — the
-// delete is idempotent (a guest that already removed the file must not fail
-// the sync). Refs: MGIT-168, MGIT-90
-func emptyRegularFile(path string) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return nil
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|oNoFollow, 0) //nolint:gosec // path is inside the sandbox's own staged tree, checked by safeJoin
-	if err != nil {
-		if os.IsNotExist(err) || errors.Is(err, syscall.ELOOP) {
-			return nil
-		}
-		return err
-	}
-	if err := f.Truncate(0); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
-}
-
-// safeJoin resolves a tree-relative path, refusing anything that would land
-// outside the tree. Plans are host-derived, so this is defense in depth
-// against a future caller composing one from less trustworthy input.
-func safeJoin(root, rel string) (string, error) {
-	if filepath.IsAbs(rel) {
-		return "", fmt.Errorf("%w: %q is absolute", ErrUnsafePath, rel)
-	}
-	clean := filepath.Clean(rel)
-	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("%w: %q traverses out", ErrUnsafePath, rel)
-	}
-	return filepath.Join(root, clean), nil
-}
-
-// copyInto writes src to dst IN PLACE, creating parent directories.
+// copyInto delivers the staged entry at rel into the guest's tree IN PLACE,
+// creating parent directories.
 //
 // WHY NOT WRITE-THEN-RENAME, the usual atomic idiom: the destination here is a
 // virtiofs share the GUEST has mounted, and a rename swaps in a new inode
@@ -255,93 +236,77 @@ func safeJoin(root, rel string) (string, error) {
 // partially written tree.
 //
 // A SYMLINK IS DELIVERED AS A SYMLINK (MGIT-165). staging preserves an
-// in-tree link and BuildManifest records it by its target text; this used to
-// Stat and Open the source, both of which FOLLOW the link, and so wrote a
-// regular file holding the target's bytes into the guest. The MGIT-164
-// read-back then correctly called that stale content and refused the whole
-// sync — every worktree with an ordinary internal link (a monorepo package
-// link, docs/x.md -> ../x.md) launched fine and could never be synced. The
-// producer and the verifier now agree: the link is recreated with the same
-// target text, which is exactly what the manifest hashes.
+// in-tree link and BuildManifest records it by its target text, so the link is
+// recreated with the same text, which is exactly what the manifest hashes.
 //
-// AND NOTHING IS EVER WRITTEN THROUGH A LINK. O_TRUNC follows links too, so
-// an update landing on a path where the guest holds a link would have emptied
-// and overwritten the link's TARGET — resolved on the host, by the daemon,
-// wherever the guest chose to point it. The destination is cleared first
-// unless it is a regular file, and the open carries O_NOFOLLOW so a swap in
-// the window between the two is refused rather than followed. A link that is
-// replaced gets a new inode, so a guest holding its old dentry sees ENOENT
-// for the entry timeout (~5s on KVM virtio-fs, 0s on macOS) — the same
-// residual removeForGuest documents, and for a link it is the right one:
-// there is no content to keep stable, only a name. Refs: MGIT-71, MGIT-165,
-// SEC-03, ADR-011
-func copyInto(src, dst string) error {
+// With create set the guest had nothing here when it was listed, so an entry
+// that is here now is an error and keeps its content. Otherwise an entry the
+// guest holds under this name is replaced unless it is a regular
+// file. A link that is replaced gets a new inode, so a guest holding its old
+// dentry sees ENOENT for the entry timeout (~5s on KVM virtio-fs, 0s on
+// macOS) — the same residual removeForGuest documents, and for a link it is
+// the right one: there is no content to keep stable, only a name.
+// Refs: MGIT-71, MGIT-165, SEC-03, ADR-011
+func copyInto(stagedTree string, guest *treefs.Tree, rel string, create bool) error {
+	writeFile, writeLink := guest.WriteFile, guest.WriteLink
+	if create {
+		writeFile, writeLink = guest.CreateFile, guest.CreateLink
+	}
+	clean, err := treefs.Clean(rel)
+	if err != nil {
+		return err
+	}
+	src := filepath.Join(stagedTree, filepath.FromSlash(clean))
 	info, err := os.Lstat(src)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-		return err
-	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return deliverLink(src, dst)
-	}
-	if err := clearNonRegular(dst); err != nil {
-		return err
+		target, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		return writeLink(rel, target)
 	}
 	in, err := os.Open(src) //nolint:gosec // src is inside the host-owned staged tree
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|oNoFollow, info.Mode().Perm()) //nolint:gosec // dst is inside the sandbox's own staged tree
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	// Chmod explicitly: O_CREATE's mode applies only to a NEW file, so an
-	// existing file would keep its old permissions.
-	return os.Chmod(dst, info.Mode().Perm())
+	return writeFile(rel, in, info.Mode().Perm())
 }
 
-// deliverLink recreates the link at src as a link at dst, carrying the same
-// target text so the read-back's hash of "symlink:"+target matches. Whatever
-// the guest holds at dst is removed first; a link is never written through
-// and never opened. Refs: MGIT-165, SEC-03
-func deliverLink(src, dst string) error {
-	target, err := os.Readlink(src)
-	if err != nil {
-		return err
+// RecordChange applies one verified guest commit entry to the in-memory
+// common version. Use the same hash domain as entryFor, including for links.
+func (m Manifest) RecordChange(path string, mode model.FileDiffMode, data []byte, deleted bool) {
+	if skipPath(path) {
+		return
 	}
-	if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-		return err
+	if deleted {
+		delete(m, path)
+		return
 	}
-	return os.Symlink(target, dst)
+	m[path] = committedEntry(mode, data)
 }
 
-// clearNonRegular removes whatever sits at dst unless it is a regular file,
-// so the write that follows lands on a fresh inode rather than THROUGH a
-// guest-planted link, and a regular file keeps its inode for the guest's
-// cached dentry. A non-empty directory at dst fails here, loudly: the host
-// turned a directory into a file while the guest filled the directory, and
-// that is a conflict for a human, not something to delete. Refs: MGIT-165
-func clearNonRegular(dst string) error {
-	info, err := os.Lstat(dst)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
+// CanReplay permits a pending change to advance its parent version. An
+// absent entry carries no known delivery, including after record recovery.
+// Keep every other version: it may already be the landed version or a
+// subsequent sync, even if the host has since committed another change.
+func (m Manifest) CanReplay(path string, mode model.FileDiffMode, data []byte, parentExists bool) bool {
+	entry, known := m[path]
+	return !known || (parentExists && sameVersion(entry, committedEntry(mode, data)))
+}
+
+func committedEntry(mode model.FileDiffMode, data []byte) Entry {
+	perm := os.FileMode(0600)
+	switch mode {
+	case model.FileModeExecutable:
+		perm = 0700
+	case model.FileModeSymlink:
+		perm = os.ModeSymlink | 0777
+		data = append([]byte("symlink:"), data...)
 	}
-	if info.Mode().IsRegular() {
-		return nil
-	}
-	return os.Remove(dst)
+	sum := sha256.Sum256(data)
+	return Entry{Hash: hex.EncodeToString(sum[:]), Mode: perm}
 }

@@ -95,3 +95,17 @@ func (s *SandboxService) VerifyGuestView(ctx context.Context, taskID string) (*m
 	}
 	return report, nil
 }
+
+// WithSyncRecord resolves the task without waiting on a guest boot or
+// holding the service lock while the publisher resolves its native view.
+func (s *SandboxService) WithSyncRecord(ctx context.Context, task string, publish func(string) error) error {
+	locker, ok := s.manager.(model.SyncRecordLocker)
+	if !ok {
+		return publish("")
+	}
+	info, err := s.Status(ctx, task)
+	if err != nil {
+		return err
+	}
+	return locker.WithSyncRecord(ctx, info.ID, publish)
+}

@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/hyper-swe/mgit/internal/treefs"
 )
 
 // writeTree materializes path->content pairs under root.
@@ -198,4 +200,39 @@ func TestApply_Delete_LeavesNoOldContentBehind(t *testing.T) {
 func TestApply_Delete_MissingPath_IsNotAnError(t *testing.T) {
 	staged, guest := t.TempDir(), t.TempDir()
 	assert.NoError(t, Apply(staged, guest, Plan{Delete: []string{"never-existed.txt"}}))
+}
+
+// removeAt runs removeForGuest on one path of a test folder.
+func removeAt(t *testing.T, path string) error {
+	t.Helper()
+	tree, err := treefs.Open(filepath.Dir(path))
+	require.NoError(t, err)
+	defer func() { _ = tree.Close() }()
+	return removeForGuest(tree, filepath.Base(path))
+}
+
+// TestSettledEntry_ReadsAFileSavedByRename: a file replaced between the look and
+// the open is read as it is now.
+func TestSettledEntry_ReadsAFileSavedByRename(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"a.txt": "OLD"})
+	tree, err := treefs.Open(root)
+	require.NoError(t, err)
+	defer func() { _ = tree.Close() }()
+
+	var got Entry
+	require.NoError(t, tree.Walk(func(e treefs.Entry) error {
+		// The old file is kept, so that the new one cannot get its inode.
+		require.NoError(t, os.Rename(filepath.Join(root, "a.txt"), filepath.Join(root, "old")))
+		writeTree(t, root, map[string]string{"new": "NEW"})
+		require.NoError(t, os.Rename(filepath.Join(root, "new"), filepath.Join(root, "a.txt")))
+		_, err := entryFor(e)
+		require.ErrorIs(t, err, treefs.ErrChanged)
+		got, err = settledEntry(e)
+		return err
+	}))
+
+	listing, err := BuildManifest(root)
+	require.NoError(t, err)
+	assert.Equal(t, listing["a.txt"], got)
 }

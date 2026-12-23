@@ -115,7 +115,7 @@ func TestProtocolVersion_IsAheadOfLegacy(t *testing.T) {
 // must learn which side is which version and what command to run, without
 // interpreting a version number or hunting for install instructions
 // (MGIT-132). The pair here is the DAEMON-stale direction, which is the one
-// that ends in `pkill`; the CLI-stale direction is asserted separately.
+// that names a stop command; the CLI-stale direction is asserted separately.
 // Refs: MGIT-138, MGIT-136, MGIT-132
 func TestSkewMessage_NamesBothSidesAndTheRemedy(t *testing.T) {
 	msg := SkewMessage(Peer{Protocol: 2, Version: "0.6.0 (commit: aaa)"},
@@ -135,7 +135,7 @@ func TestSkewMessage_NamesBothSidesAndTheRemedy(t *testing.T) {
 		"brew upgrade hyper-swe/tap/mgit",
 		"go install github.com/hyper-swe/mgit/cmd/mgit@latest",
 		"go build -o",
-		"pkill -f mgit-sandboxd",
+		"mgit sandbox daemons stop --repo-root <repo>",
 		"mgit --version",
 		"mgit-sandboxd --version",
 	} {
@@ -154,35 +154,35 @@ func TestSkewMessage_NamesBothSidesAndTheRemedy(t *testing.T) {
 //
 // The NEGATIVE is the assertion that matters here: a remedy aimed at the wrong
 // side is a mild member of the misdiagnosis family this project has closed four
-// routes into (MGIT-104, MGIT-108, MGIT-118, MGIT-136), so the pkill line must
+// routes into (MGIT-104, MGIT-108, MGIT-118, MGIT-136), so the stop command must
 // be ABSENT — not merely accompanied by better advice — when the CLI is the old
 // half. Refs: MGIT-138, MGIT-136, MGIT-132
 func TestSkewMessage_StaleSide_DecidesTheClosingRemedy(t *testing.T) {
 	tests := []struct {
 		name          string
 		cli, daemon   Peer
-		wantPkill     bool
+		wantStop      bool
 		wantSubstring string
 	}{
 		{
 			name:          "daemon_is_stale",
 			cli:           Peer{Protocol: 2, Version: "0.6.0 (commit: aaa)"},
 			daemon:        Peer{Protocol: LegacyProtocol},
-			wantPkill:     true,
-			wantSubstring: "It is the one serving THIS repository",
+			wantStop:      true,
+			wantSubstring: "The stale half here is the running mgit-sandboxd",
 		},
 		{
 			name:          "cli_is_stale",
 			cli:           Peer{Protocol: LegacyProtocol},
 			daemon:        Peer{Protocol: 2, Version: "0.6.0 (commit: bbb)"},
-			wantPkill:     false,
+			wantStop:      false,
 			wantSubstring: "The stale half here is the mgit CLI",
 		},
 		{
 			name:          "cli_is_stale_by_a_future_daemon",
 			cli:           Peer{Protocol: 2, Version: "0.6.0"},
 			daemon:        Peer{Protocol: 3, Version: "0.7.0"},
-			wantPkill:     false,
+			wantStop:      false,
 			wantSubstring: "upgrading the CLI is the whole fix",
 		},
 	}
@@ -190,26 +190,23 @@ func TestSkewMessage_StaleSide_DecidesTheClosingRemedy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			msg := SkewMessage(tt.cli, tt.daemon)
 			assert.Contains(t, msg, tt.wantSubstring)
-			if tt.wantPkill {
-				assert.Contains(t, msg, "--repo-root $(git rev-parse --show-toplevel)",
-					"the daemon is the stale half and the reader is not told to replace it")
-				// The kill must be SCOPED. A bare `pkill -f mgit-sandboxd` matches
-				// every repository's daemon on the host, since sockets are keyed per
-				// repo root — so the remedy would stop unrelated daemons and the
-				// microVMs they supervise. A remedy that damages what it was not
-				// aimed at is the same defect class this message exists to avoid,
-				// and it is what this project's own working rules forbid. This
-				// asserts the bare form appears ONLY inside the sentence warning
-				// against it. Refs: MGIT-141, MGIT-138
-				bare := strings.Count(msg, "pkill -f mgit-sandboxd\n")
-				assert.Zero(t, bare,
-					"the remedy tells the reader to run an unscoped pkill, which stops "+
-						"every repo's daemon, not the stale one this message is about")
-				assert.Contains(t, msg, "would also stop other repositories' daemons",
-					"the unscoped form is mentioned without warning what it does")
+			assert.NotContains(t, msg, "pkill",
+				"a match on the process name can stop other repositories' daemons")
+			if tt.wantStop {
+				// The warning must come BEFORE the command: a reader runs the
+				// first command they see, and this one ends the sandboxes whose
+				// work the newer CLI can no longer land or export.
+				// Refs: HSWE-17.246.20, MGIT-141
+				warn := strings.Index(msg, "Stopping it ends its sandboxes")
+				land := strings.Index(msg, "mgit sandbox land, mgit sandbox export")
+				stop := strings.Index(msg, "\n  mgit sandbox daemons stop --repo-root <repo>\n")
+				require.GreaterOrEqual(t, warn, 0, "the message does not say what stopping the daemon ends")
+				assert.Greater(t, land, warn, "the way to keep the work follows the warning")
+				assert.Greater(t, stop, land, "the stop command comes last, on a line of its own")
+				assert.NotContains(t, msg, "$(", "the command must not depend on the current folder")
 				return
 			}
-			assert.NotContains(t, msg, "pkill",
+			assert.NotContains(t, msg, "daemons stop",
 				"the CLI is the stale half, so the reader was sent after a daemon that is "+
 					"already current — a remedy aimed at the wrong side")
 			assert.NotContains(t, msg, "stop the daemon",
@@ -232,7 +229,7 @@ func TestSkewMessage_EqualProtocols_NameNeitherSideStale(t *testing.T) {
 	msg := SkewMessage(Peer{Protocol: 2, Version: "0.6.0 (commit: aaa)"},
 		Peer{Protocol: 2, Version: "0.6.0 (commit: bbb)"})
 
-	assert.NotContains(t, msg, "pkill", "the daemon was named stale on no evidence")
+	assert.NotContains(t, msg, "daemons stop", "the daemon was named stale on no evidence")
 	assert.NotContains(t, msg, "The stale half here is the mgit CLI",
 		"the CLI was named stale on no evidence")
 	// The rest of the message is unaffected: it still names both builds and

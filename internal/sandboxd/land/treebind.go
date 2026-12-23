@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
+	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -48,6 +50,20 @@ func VerifyTreeBinding(objects []Object, c *model.Commit, parentFiles map[string
 		return err
 	}
 	recomputed := diffFileSets(parentFiles, landedFiles)
+
+	// Two names that differ only in letter case or Unicode form are one name on
+	// some disks. A project may hold such a pair already; a landing may not add
+	// one or change what is in it.
+	pairs := gittree.NewPairs(landedFiles)
+	for _, d := range recomputed {
+		if d.NewHash == "" {
+			continue
+		}
+		if name, other, found := pairs.Of(d.Path); found {
+			return fmt.Errorf("%w: the landed tree changes %q while it holds %q, a name that differs only in letter case or Unicode form; "+
+				"rename one of them and commit again", model.ErrLandVerificationFailed, name, other)
+		}
+	}
 
 	// Every new/modified blob must be present in the landed pool, or the
 	// commit's tree would reference content that never landed (a dangling
@@ -100,8 +116,9 @@ func poolStorer(objects []Object) (*memory.Storage, error) {
 }
 
 // landedFileSet walks the landed tree to its leaf files, validating every
-// entry path and returning path -> blob hash. An empty/zero tree yields an
-// empty set without requiring a tree object.
+// entry path and returning path -> blob hash. Two entries with one name, a name
+// with a slash in it, and a name some disk takes for .git or .mgit are refused.
+// An empty/zero tree yields an empty set without requiring a tree object.
 func landedFileSet(st *memory.Storage, treeHash string) (map[string]string, error) {
 	files := make(map[string]string)
 	if treeHash == "" || treeHash == emptyTreeHash || treeHash == plumbing.ZeroHash.String() {
@@ -112,6 +129,7 @@ func landedFileSet(st *memory.Storage, treeHash string) (map[string]string, erro
 		return nil, fmt.Errorf("%w: landed tree %s not resolvable from the pool",
 			model.ErrLandVerificationFailed, treeHash)
 	}
+	seen := make(map[string]bool)
 	walker := object.NewTreeWalker(tree, true, nil)
 	defer walker.Close()
 	for {
@@ -127,10 +145,33 @@ func landedFileSet(st *memory.Storage, treeHash string) (map[string]string, erro
 		if err := ValidateTreePath(name); err != nil {
 			return nil, err
 		}
+		// Git never writes a name with a slash; it would hide a path in one entry.
+		if strings.Contains(entry.Name, "/") {
+			return nil, fmt.Errorf("%w: the landed tree holds an entry with a slash in its name, %q",
+				model.ErrLandVerificationFailed, name)
+		}
+		if gittree.ReservedPath(name) {
+			return nil, fmt.Errorf("%w: the landed tree holds %q, a name kept for the repository or the mgit store",
+				model.ErrLandVerificationFailed, name)
+		}
+		if seen[name] {
+			return nil, fmt.Errorf("%w: the landed tree holds two entries with the name %q",
+				model.ErrLandVerificationFailed, name)
+		}
+		seen[name] = true
 		if entry.Mode == filemode.Dir {
 			continue
 		}
 		files[name] = entry.Hash.String()
+	}
+	// The checks above leave no such path; this says so for the result itself.
+	for name := range files {
+		for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+			if _, found := files[folder]; found {
+				return nil, fmt.Errorf("%w: the landed tree holds %q below %q, which is not a folder",
+					model.ErrLandVerificationFailed, name, folder)
+			}
+		}
 	}
 	// The walker ends with io.EOF at a directory it cannot load, too: refuse
 	// rather than judge part of the landed tree. Refs: HSWE-49

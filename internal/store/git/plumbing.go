@@ -304,7 +304,7 @@ func findExcludedTreePaths(tree *object.Tree, prefix string) []string {
 		if prefix != "" {
 			path = prefix + "/" + e.Name
 		}
-		if excludedNames[e.Name] {
+		if excludedName(e.Name) {
 			out = append(out, path)
 			continue
 		}

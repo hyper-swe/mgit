@@ -50,27 +50,24 @@ one delivery semantics across backends.
 
 ## MGIT-71 — the collision policy (the hard part)
 
-Sync is a **host-driven, all-or-nothing update of paths the host previously
-delivered**. Every path in the guest's worktree falls into one of three
-classes, and the class decides its fate:
+Sync compares both trees with the last version they shared. The per-sandbox
+manifest records a SHA-256 digest and mode for each path. Launch establishes
+the record. A verified landing updates only the paths changed by the guest
+commits, using committed entries rather than later host edits. Publication
+takes the sandbox sync lock before the repository lock.
 
-1. **Host-delivered, guest-untouched** — updated (or deleted) to match the
-   host. This is the capability being added.
-2. **Host-delivered, guest-modified** — **CONFLICT**. The sync is refused
-   entirely, nothing is applied, and the conflicting paths are named with a
-   remedy. `--force` overwrites them, and every overwritten path is audited.
-3. **Guest-created, never host-delivered** — **never touched, never deleted.**
-
-Class 3 is not a detail. A naive "make the guest tree match the host tree"
-would delete `node_modules` and every build cache on each sync — destroying
-exactly the work MGIT-73 exists to preserve, on every round of the loop.
-
-Conflict detection uses a per-sandbox **delivery manifest** (relative path →
-SHA-256 + mode) written at launch and updated on each sync. A path conflicts
-when its current guest content differs from what the manifest says was
-delivered *and* the host copy has also changed. A guest that misreports its
-own hashes only harms itself: it cannot cause a host write, and it cannot
-widen what the host sends.
+1. A host edit updates an untouched or absent guest copy. A host deletion
+   removes an untouched guest copy.
+2. Matching changes, including mutual deletion, advance the record without
+   copying files. Regular files match by content and owner execute bit;
+   links match by target text. Other permission bits are local and may be
+   replaced on a later host delivery.
+3. A different guest edit blocks a conflicting host edit or deletion.
+   The refusal names the paths. Explicit `--force` overrides conflicts and
+   reports the affected paths.
+4. Guest-only additions and edits stay in place. The sync report lists
+   them under `guest_only`, including on dry runs. This includes generated
+   files and build caches. Sync does not add these files to a host commit.
 
 **Why refuse rather than pick a winner.** Host-wins silently destroys
 un-landed guest work; guest-wins silently keeps testing stale code, which is

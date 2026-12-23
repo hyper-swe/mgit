@@ -170,7 +170,7 @@ func TestDaemon_PreHandshakeClient_NonExecVerb_RefusalIsDecodable(t *testing.T) 
 			// the CLI, and the reader must not be sent to kill a daemon that
 			// is already current (MGIT-138).
 			assert.Contains(t, resp.Error, "The stale half here is the mgit CLI")
-			assert.NotContains(t, resp.Error, "pkill",
+			assert.NotContains(t, resp.Error, "daemons stop",
 				"a daemon refusing an OLD CLI told the reader to kill itself")
 			assert.Empty(t, svc.statusTask, "no verb is served to an unversioned peer")
 			assert.Contains(t, logs.String(), "version_skew", "the refusal is audited")
@@ -286,7 +286,7 @@ func TestClient_Handshake_LegacyDaemon_ReportsOldDaemon_NotAStall(t *testing.T) 
 	assert.Contains(t, err.Error(), "upgrade both")
 	// Here the DAEMON is the stale half, so stopping it is exactly the fix
 	// and the remedy names it (MGIT-138).
-	assert.Contains(t, err.Error(), "pkill -f mgit-sandboxd")
+	assert.Contains(t, err.Error(), "mgit sandbox daemons stop --repo-root")
 	assert.NotContains(t, err.Error(), "did not greet",
 		"a greeted daemon that is merely old is not reported as a squatter")
 	assert.NotErrorIs(t, err, model.ErrSandboxDaemonUnresponsive,
@@ -332,7 +332,7 @@ func TestClient_Handshake_FutureDaemon_NamesBothSides(t *testing.T) {
 	// The stale half is this CLI, so the remedy says so and does NOT send the
 	// reader after a daemon that is newer than it is (MGIT-138).
 	assert.Contains(t, err.Error(), "The stale half here is the mgit CLI")
-	assert.NotContains(t, err.Error(), "pkill")
+	assert.NotContains(t, err.Error(), "daemons stop")
 }
 
 // TestClient_Handshake_Exec_SkewNeverReachesTheFrameLoop verifies an exec

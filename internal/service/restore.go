@@ -1,15 +1,17 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/hyper-swe/mgit/internal/model"
 	gitstore "github.com/hyper-swe/mgit/internal/store/git"
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 	"github.com/hyper-swe/mgit/internal/store/index"
+	"github.com/hyper-swe/mgit/internal/treefs"
 )
 
 // RestoreService restores file content from a specific commit without
@@ -163,6 +165,9 @@ func (s *RestoreService) RestoreFile(ctx context.Context, path, hash string) (*R
 	if strings.HasPrefix(cleaned, "..") || filepath.IsAbs(cleaned) {
 		return nil, fmt.Errorf("restore: refusing path %q (must be relative, no traversal)", path)
 	}
+	if gittree.ReservedPath(filepath.ToSlash(cleaned)) {
+		return nil, fmt.Errorf("restore: refusing path %q (kept for the repository or the mgit store)", path)
+	}
 
 	source, err := s.commitStore.GetCommit(ctx, hash)
 	if err != nil {
@@ -177,12 +182,12 @@ func (s *RestoreService) RestoreFile(ctx context.Context, path, hash string) (*R
 		return nil, fmt.Errorf("restore: %w", err)
 	}
 
-	target := filepath.Join(s.repoRoot, cleaned)
-	// Ensure parent directory exists.
-	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
-		return nil, fmt.Errorf("restore: create parent dir: %w", err)
+	tree, err := treefs.Open(s.repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("restore: open the working tree: %w", err)
 	}
-	if err := os.WriteFile(target, contents, 0o600); err != nil {
+	defer func() { _ = tree.Close() }()
+	if err := tree.UpdateFile(cleaned, bytes.NewReader(contents), 0o600); err != nil {
 		return nil, fmt.Errorf("restore: write file: %w", err)
 	}
 

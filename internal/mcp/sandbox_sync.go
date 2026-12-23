@@ -82,7 +82,7 @@ func syncErrorText(err error, report *model.WorktreeSyncReport) string {
 	for _, c := range report.Conflicts {
 		fmt.Fprintf(&b, "\n  %s (%s)", c.Path, c.Reason)
 	}
-	b.WriteString("\n  land the guest's work, or re-run with force=true to overwrite it " +
-		"(every overwritten path is reported)")
+	b.WriteString("\n  save guest edits with mgit sandbox export first; use force=true only to discard conflicts " +
+		"(every overwritten path is reported). Force does not help for a path whose reason says so.")
 	return b.String()
 }

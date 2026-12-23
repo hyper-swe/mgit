@@ -62,7 +62,7 @@ type workOptions struct {
 // Refs: MGIT-34
 type workDeps struct {
 	addWorktree   func(ctx context.Context, opts model.WorktreeAddOptions) (*model.WorktreeInfo, error)
-	writeAdapters func(warn io.Writer, worktreePath string, contained bool)
+	writeAdapters func(warn io.Writer, worktreePath string, contained bool) (wired bool)
 	upsertEnvDoc  func(worktreePath string, c agentadapter.Containment) error
 	// recordGenerated records, under the worktree's own .mgit/, the files mgit
 	// generated into it, so a bulk stage cannot sweep mgit's scaffolding into
@@ -130,7 +130,8 @@ func bindWorkFlags(cmd *cobra.Command, opts *workOptions) {
 	cmd.Flags().StringVar(&opts.Agent, "agent", "",
 		"agent family that will work here ("+strings.Join(agentadapter.FamilyIDs(), " | ")+"); reports that family's routing tier")
 	cmd.Flags().BoolVar(&opts.RequireRouting, "require-routing", false,
-		"refuse to provision if the --agent family's commands cannot be kept off the host")
+		"refuse to provision if the --agent family's commands cannot be kept off the host, "+
+			"and to launch if the agent wiring could not be written")
 	bindResourceFlags(cmd, &opts.Resources)
 }
 
@@ -169,8 +170,9 @@ func runWork(ctx context.Context, app *App, opts workOptions) error {
 // flow: (1) create+bind the mgit worktree (hard requirement — failure
 // aborts); (2) write the agent-integration wiring (best-effort warn); (3)
 // optionally launch the bound sandbox (gated, degrades gracefully). The
-// returned WorktreeInfo is the created worktree; an error is returned only
-// when the worktree itself could not be provisioned. Refs: MGIT-34, FR-16
+// returned WorktreeInfo is the created worktree; an error is returned when the
+// worktree itself could not be provisioned, or when --require-routing was asked
+// for and the wiring was not written. Refs: MGIT-34, FR-16
 func workSetup(ctx context.Context, out io.Writer, deps workDeps, opts workOptions) (*model.WorktreeInfo, error) {
 	// Routing flags are validated BEFORE anything is created: a refusal that
 	// leaves a half-provisioned worktree behind is worse than no refusal.
@@ -206,12 +208,14 @@ func workSetup(ctx context.Context, out io.Writer, deps workDeps, opts workOptio
 	}
 	contained := posture != agentadapter.ContainmentOpen
 
-	deps.writeAdapters(out, wt.Path, contained)
+	routed := deps.writeAdapters(out, wt.Path, contained)
+	wired := routed
 	if envErr := deps.upsertEnvDoc(wt.Path, posture); envErr != nil {
 		_, _ = fmt.Fprintf(out, "warning: could not write CLAUDE.md sandbox section (%v)\n", envErr)
+		wired = false
 	}
 	recordGeneratedScaffolding(out, deps, wt.Path, contained)
-	if contained {
+	if wired {
 		_, _ = fmt.Fprintf(out, "Wired agent routing (CLAUDE.md + .claude/settings.json -> mgit run)\n")
 	}
 	// One machine-parseable line stating containment status (MGIT-47).
@@ -225,7 +229,11 @@ func workSetup(ctx context.Context, out io.Writer, deps workDeps, opts workOptio
 	// given agent can step around it, and printing it alone is what let an
 	// advisory lane read exactly like an enforced one. Refs: MGIT-149
 	if contained {
-		reportRouting(out, fam, opts.Agent)
+		reportRouting(out, fam, opts.Agent, routed)
+	}
+	if contained && opts.RequireRouting && !routed {
+		return wt, fmt.Errorf("--require-routing: the agent wiring in %s was not all written (see the warnings above), "+
+			"so no sandbox was started. Fix the cause, unregister the worktree with `mgit worktree remove %s` (its files stay), then try again", wt.Path, wt.Path)
 	}
 
 	if opts.LaunchSandbox {

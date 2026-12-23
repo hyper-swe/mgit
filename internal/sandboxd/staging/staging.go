@@ -30,6 +30,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
 
 // ErrSymlinkEscape is returned when a worktree symlink resolves to a target
@@ -130,7 +132,7 @@ func buildFiles(worktreePath, stagingDir string) error {
 		// Delivered, it hands the guest a host path it cannot follow and
 		// makes git there fail with an error that names nothing fixable, so
 		// it is dropped at any depth like a store directory (FEAT-6.114).
-		if !d.IsDir() && filepath.Base(rel) == ".git" {
+		if !d.IsDir() && isStoreDir(rel) {
 			return nil
 		}
 		dst := filepath.Join(stagingDir, rel)
@@ -142,13 +144,14 @@ func buildFiles(worktreePath, stagingDir string) error {
 // isStoreDir reports whether a worktree-relative path's base name is a git/mgit
 // store directory (.mgit or .git) that must not be packed — at ANY depth, so a
 // nested/vendored clone's store never reaches the guest, not just the root one.
+// A name that some disk takes for one of the two counts as well.
 func isStoreDir(rel string) bool {
-	base := filepath.Base(rel)
-	return base == GuestStoreName || base == ".git"
+	return gittree.Reserved(filepath.Base(rel))
 }
 
 // copyStagingEntry copies one walked worktree entry into the staging tree,
 // rejecting any symlink whose resolved target escapes the worktree (SEC-03).
+// A pipe, socket or device is left out.
 func copyStagingEntry(root, path, rel, dst string, d os.DirEntry) error {
 	switch {
 	case d.IsDir():
@@ -162,6 +165,9 @@ func copyStagingEntry(root, path, rel, dst string, d os.DirEntry) error {
 			return fmt.Errorf("read symlink %s: %w", rel, err)
 		}
 		return os.Symlink(target, dst)
+	case d.Type()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice) != 0:
+		// It has no content to deliver, and opening a pipe could wait for ever.
+		return nil
 	default:
 		return copyFile(path, dst)
 	}

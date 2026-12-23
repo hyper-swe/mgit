@@ -1,18 +1,22 @@
 package git
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	"github.com/hyper-swe/mgit/internal/store/gitref"
+	"github.com/hyper-swe/mgit/internal/store/gittree"
+	"github.com/hyper-swe/mgit/internal/treefs"
 )
 
 // This file is the bridge between mgit's bare .mgit/ object store and the
@@ -22,7 +26,7 @@ import (
 // which is sacrosanct and must never be read or written by mgit).
 // Refs: MGIT-14.3, MGIT-14.4, ADR-001 (amendment 2026-06-22)
 
-// excludedNames are directory names mgit must never traverse or touch, AT ANY
+// excludedName reports a directory name mgit must never traverse or touch, AT ANY
 // DEPTH: its own store, and a git repository.
 //
 // Depth matters, and checking only the top level was a real defect. A `.git`
@@ -32,10 +36,9 @@ import (
 // base. The damage then surfaced somewhere else entirely: every later
 // `mgit work` on that repo died inside go-git's tree walker, which refuses
 // `.git` as a path component. Refs: MGIT-157, MGIT-14.3, MGIT-14.4
-var excludedNames = map[string]bool{
-	mgitDirName: true,
-	".git":      true,
-}
+//
+// A name that some disk takes for one of the two counts as well.
+func excludedName(name string) bool { return gittree.Reserved(name) }
 
 // isExcludedPath reports whether any component of a slash-separated relative
 // path is an excluded directory name. A `.git` is a repository boundary
@@ -43,7 +46,7 @@ var excludedNames = map[string]bool{
 // project — so the test is per-component, not per-prefix. Refs: MGIT-157
 func isExcludedPath(rel string) bool {
 	for _, part := range strings.Split(rel, "/") {
-		if excludedNames[part] {
+		if excludedName(part) {
 			return true
 		}
 	}
@@ -94,6 +97,9 @@ func (r *Repository) workingFileContent(rel string) ([]byte, filemode.FileMode, 
 		}
 		return []byte(target), filemode.Symlink, nil
 	}
+	if hasNoContent(info.Mode()) {
+		return nil, filemode.Empty, fmt.Errorf("read working file %s: it is a pipe, socket or device", rel)
+	}
 	data, err := os.ReadFile(abs) //nolint:gosec // path validated against root and excluded dirs
 	if err != nil {
 		return nil, filemode.Empty, fmt.Errorf("read working file %s: %w", rel, err)
@@ -103,6 +109,12 @@ func (r *Repository) workingFileContent(rel string) ([]byte, filemode.FileMode, 
 		mode = filemode.Executable
 	}
 	return data, mode, nil
+}
+
+// hasNoContent reports an entry that git does not track and that must not be
+// opened: reading a pipe could wait for ever.
+func hasNoContent(mode fs.FileMode) bool {
+	return mode&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) != 0
 }
 
 // listWorkingFiles walks the project root and returns the sorted set of
@@ -133,7 +145,7 @@ func (r *Repository) listWorkingFiles() ([]string, error) {
 		// Excluded AT ANY DEPTH, not just at the root: a nested .git is another
 		// repository's boundary, and everything under it is that repository's,
 		// never this project's content. Refs: MGIT-157
-		if excludedNames[d.Name()] {
+		if excludedName(d.Name()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -165,7 +177,7 @@ func (r *Repository) listWorkingFiles() ([]string, error) {
 			}
 			return nil
 		}
-		if d.IsDir() {
+		if d.IsDir() || hasNoContent(d.Type()) {
 			return nil
 		}
 		paths = append(paths, rel)
@@ -230,23 +242,114 @@ func (r *Repository) blobHashOfWorkingFile(rel string) (plumbing.Hash, error) {
 	return obj.Hash(), nil
 }
 
-// writeEntryToDisk materializes a single tree entry onto the working file at
-// the given project-relative path under the project root. See writeEntryToDir
-// for the materialization semantics. Refs: MGIT-14.7 (#2, #3)
-func (r *Repository) writeEntryToDisk(rel string, entry blobEntry) error {
-	return r.writeEntryToDir(r.root, rel, entry)
+// materializeTree makes the entries of target present under root and removes the
+// paths in remove. It looks at every path before it changes anything: when a
+// folder of a path is not a real folder, a folder with other content is where a
+// file belongs, or a file that is not in tracked is there under another spelling
+// of the path, it changes nothing. tracked holds the paths the caller's old
+// version has; those in remove are among them.
+//
+// The order is fixed. Removals come first, so a tracked link can become a folder
+// and a tracked folder a link. Links come last, so no entry of target can be
+// written below a link of target. Refs: MGIT-14.7, NFR-5.6
+func (r *Repository) materializeTree(root string, target map[string]blobEntry, remove []string, tracked map[string]bool) error {
+	tree, err := treefs.Open(root)
+	if err != nil {
+		return fmt.Errorf("open working tree: %w", err)
+	}
+	defer func() { _ = tree.Close() }()
+	paths := make([]string, 0, len(target))
+	for path := range target {
+		paths = append(paths, path)
+	}
+	isLink := func(path string) bool { return target[path].mode == filemode.Symlink }
+	sort.Slice(paths, func(i, j int) bool {
+		if isLink(paths[i]) != isLink(paths[j]) {
+			return isLink(paths[j])
+		}
+		return paths[i] < paths[j]
+	})
+	removed := make(map[string]bool, len(remove))
+	for _, path := range remove {
+		removed[path] = true
+	}
+	known := make(map[string]bool, len(tracked))
+	for path := range tracked {
+		known[gittree.Fold(path)] = true
+	}
+	for _, path := range append(append([]string(nil), paths...), remove...) {
+		if err := checkEntry(tree, path, removed); err != nil {
+			return err
+		}
+		if known[gittree.Fold(path)] {
+			continue
+		}
+		name, folder, err := tree.Spelling(path)
+		if err != nil {
+			return fmt.Errorf("working file %s: %w", path, err)
+		}
+		if name != "" && !folder {
+			return fmt.Errorf("working file %s: this disk takes it for the untracked file %s; move that file first", path, name)
+		}
+	}
+	for _, path := range remove {
+		if err := tree.Remove(path); err != nil {
+			return fmt.Errorf("remove %s: %w", path, err)
+		}
+	}
+	for _, path := range paths {
+		if err := r.writeEntry(tree, path, target[path]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// writeEntryToDir materializes a single tree entry (blob + git mode) onto the
-// file at the given relative path UNDER root, creating parent directories as
-// needed. root is the destination FS root: the project root for an in-place
-// checkout, or a linked worktree's path for `mgit worktree add` (MGIT-17). A
+// checkEntry refuses a path that materializeTree could not write or remove.
+func checkEntry(tree *treefs.Tree, path string, removed map[string]bool) error {
+	info, err := tree.Lstat(path)
+	var parent *treefs.ParentError
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case errors.As(err, &parent):
+		if removed[parent.Folder] {
+			return nil // removed before anything is written
+		}
+		return fmt.Errorf("mkdir for %s: %w", path, err)
+	case err != nil:
+		return fmt.Errorf("working file %s: %w", path, err)
+	case !info.IsDir():
+		return nil
+	}
+	only, err := tree.HoldsOnly(path, func(p string) bool { return removed[p] })
+	if err != nil {
+		return fmt.Errorf("working file %s: %w", path, err)
+	}
+	if !only {
+		return fmt.Errorf("working file %s: a folder with other files is in its place; move it first", path)
+	}
+	return nil
+}
+
+// writeEntryToDir materializes a single tree entry under root. See writeEntry.
+func (r *Repository) writeEntryToDir(root, rel string, entry blobEntry) error {
+	tree, err := treefs.Open(root)
+	if err != nil {
+		return fmt.Errorf("open working tree: %w", err)
+	}
+	defer func() { _ = tree.Close() }()
+	return r.writeEntry(tree, rel, entry)
+}
+
+// writeEntry materializes a single tree entry (blob + git mode) onto the file at
+// the given relative path in tree, creating parent directories as needed. A
 // symlink entry (120000) is recreated as an actual symlink whose target is the
 // blob's link text; a regular/executable entry is written as a file with the
 // matching permission bits (so the executable bit survives a round-trip). Any
-// pre-existing file at the path is replaced. rel is validated so it can never
-// escape root. Refs: MGIT-14.7 (#2, #3), MGIT-17
-func (r *Repository) writeEntryToDir(root, rel string, entry blobEntry) error {
+// pre-existing file at the path is replaced. rel is validated, and only real
+// folders of tree are used on the way. Refs: MGIT-14.7 (#2, #3), MGIT-17
+func (r *Repository) writeEntry(tree *treefs.Tree, rel string, entry blobEntry) error {
 	if err := validateRelPath(rel); err != nil {
 		return err
 	}
@@ -254,17 +357,8 @@ func (r *Repository) writeEntryToDir(root, rel string, entry blobEntry) error {
 	if err != nil {
 		return fmt.Errorf("materialize %s: %w", rel, err)
 	}
-	abs := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(abs), 0o750); err != nil {
-		return fmt.Errorf("mkdir for %s: %w", rel, err)
-	}
-	// Remove any existing path first so we can switch a regular file ↔ symlink
-	// cleanly and apply fresh permissions.
-	if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("replace working file %s: %w", rel, err)
-	}
 	if entry.mode == filemode.Symlink {
-		if err := os.Symlink(string(data), abs); err != nil {
+		if err := tree.WriteLink(rel, string(data)); err != nil {
 			return fmt.Errorf("write symlink %s: %w", rel, err)
 		}
 		return nil
@@ -273,10 +367,21 @@ func (r *Repository) writeEntryToDir(root, rel string, entry blobEntry) error {
 	if entry.mode == filemode.Executable {
 		perm = 0o700
 	}
-	if err := os.WriteFile(abs, data, perm); err != nil {
+	if err := tree.ReplaceFile(rel, bytes.NewReader(data), perm); err != nil {
 		return fmt.Errorf("write working file %s: %w", rel, err)
 	}
 	return nil
+}
+
+// updateFile writes content to the file rel under root and keeps the mode of a
+// file already there. A link at rel is replaced, never written through.
+func updateFile(root, rel string, content []byte, perm os.FileMode) error {
+	tree, err := treefs.Open(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tree.Close() }()
+	return tree.UpdateFile(rel, bytes.NewReader(content), perm)
 }
 
 // blobContent loads and returns the raw content of the blob at blobHash from

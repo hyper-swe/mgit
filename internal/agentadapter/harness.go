@@ -1,9 +1,9 @@
 package agentadapter
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
+	"errors"
+
+	"github.com/hyper-swe/mgit/internal/projectfile"
 )
 
 // Shell-comment markers for the generated .envrc block (the markdown
@@ -163,8 +163,7 @@ func WriteCodexAdapter(worktreePath, mgitBin string, env SandboxEnv) error {
 	if err := WriteCodexHooks(worktreePath, HookCommand(mgitBin, "codex-hook")); err != nil {
 		return err
 	}
-	path := worktreeFilePath(worktreePath, AgentsMdFile)
-	return upsertMarkedFile(path, claudeMdBeginMarker, claudeMdEndMarker, RenderCodexDirective(ShimDir(worktreePath), env))
+	return upsertMarkedFile(worktreePath, AgentsMdFile, claudeMdBeginMarker, claudeMdEndMarker, RenderCodexDirective(ShimDir(worktreePath), env))
 }
 
 // WriteCursorAdapter installs the routing shims and writes the Cursor rules
@@ -180,14 +179,9 @@ func WriteCursorAdapter(worktreePath, mgitBin string) error {
 	if err := WriteCursorHooks(worktreePath, HookCommand(mgitBin, "cursor-hook")); err != nil {
 		return err
 	}
-	path := worktreeFilePath(worktreePath, CursorRuleFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create cursor rules dir: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(RenderCursorRule(ShimDir(worktreePath))), 0o600); err != nil { //nolint:gosec // worktree-owned generated file
-		return fmt.Errorf("write cursor rule: %w", err)
-	}
-	return nil
+	return projectfile.Edit(worktreePath, CursorRuleFile, func([]byte) ([]byte, error) {
+		return []byte(RenderCursorRule(ShimDir(worktreePath))), nil
+	})
 }
 
 // WriteGenericAdapter installs the routing shims and upserts a direnv
@@ -196,8 +190,7 @@ func WriteGenericAdapter(worktreePath, mgitBin string) error {
 	if err := InstallShims(ShimDir(worktreePath), mgitBin, DefaultShimCommands()); err != nil {
 		return err
 	}
-	path := worktreeFilePath(worktreePath, EnvrcFile)
-	return upsertMarkedFile(path, envrcBeginMarker, envrcEndMarker, RenderEnvrc(ShimDir(worktreePath)))
+	return upsertMarkedFile(worktreePath, EnvrcFile, envrcBeginMarker, envrcEndMarker, RenderEnvrc(ShimDir(worktreePath)))
 }
 
 // UpsertAgentsMd re-renders AGENTS.md's marked block with a KNOWN sandbox
@@ -207,22 +200,20 @@ func WriteGenericAdapter(worktreePath, mgitBin string) error {
 // counterpart of UpsertClaudeMd, so both agent families learn the same facts at
 // the same moment. Refs: MGIT-95, MGIT-11.11.3
 func UpsertAgentsMd(worktreePath string, env SandboxEnv) error {
-	path := worktreeFilePath(worktreePath, AgentsMdFile)
-	return upsertMarkedFile(path, claudeMdBeginMarker, claudeMdEndMarker,
+	return upsertMarkedFile(worktreePath, AgentsMdFile, claudeMdBeginMarker, claudeMdEndMarker,
 		RenderCodexDirective(ShimDir(worktreePath), env))
 }
 
 // InstallCooperativeAdapters writes the Codex, Cursor, and generic
-// adapters into a worktree (shims are installed once; idempotent).
+// adapters into a worktree (shims are installed once; idempotent). One that
+// fails does not keep the others from being written.
 // Refs: MGIT-11.11.3
 func InstallCooperativeAdapters(worktreePath, mgitBin string, env SandboxEnv) error {
-	if err := WriteCodexAdapter(worktreePath, mgitBin, env); err != nil {
-		return err
-	}
-	if err := WriteCursorAdapter(worktreePath, mgitBin); err != nil {
-		return err
-	}
-	return WriteGenericAdapter(worktreePath, mgitBin)
+	return errors.Join(
+		WriteCodexAdapter(worktreePath, mgitBin, env),
+		WriteCursorAdapter(worktreePath, mgitBin),
+		WriteGenericAdapter(worktreePath, mgitBin),
+	)
 }
 
 // mustFamily resolves a family ID that is a compile-time constant in this

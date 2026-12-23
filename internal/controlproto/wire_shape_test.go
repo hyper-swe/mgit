@@ -39,6 +39,7 @@ var wireShapeDigests = map[int]string{
 	6: "98cc5aa909cd52eb7688e6f1f1aec0aac704b624ebde996b56ce205be8177a4a",
 	7: "46b26359af592d886964c52af9b40b17eff7e51adcb92aa1b14a19d8107e66c8",
 	8: "eba8fa81db3b711ade1e55b5cd45d8b25f35b5fa2a0b9db9e0954720653be56f",
+	9: "c33bf749dcc12802ec5d3d7177a607ee6f4dcc9ee2980e5451e1ee4a3c43ceef",
 }
 
 func TestWireShape_IsPinnedToProtocolVersion(t *testing.T) {

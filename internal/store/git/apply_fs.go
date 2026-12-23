@@ -196,19 +196,22 @@ func (r *Repository) MaterializeDiffs(diffs []model.FileDiff) error {
 			return fmt.Errorf("materialize: invalid path %s: %w", d.Path, err)
 		}
 	}
+	target := make(map[string]blobEntry, len(diffs))
+	var remove []string
+	tracked := make(map[string]bool, len(diffs))
 	for _, d := range diffs {
 		rel := filepath.ToSlash(d.Path)
+		if d.Operation != model.DiffAdded {
+			tracked[rel] = true
+		}
 		if d.Operation == model.DiffDeleted {
-			abs := filepath.Join(r.root, filepath.FromSlash(rel))
-			if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("materialize: remove %s: %w", rel, err)
-			}
+			remove = append(remove, rel)
 			continue
 		}
-		entry := blobEntry{hash: plumbing.NewHash(d.NewHash), mode: gitModeFromDiff(d.Mode)}
-		if err := r.writeEntryToDisk(rel, entry); err != nil {
-			return fmt.Errorf("materialize: %w", err)
-		}
+		target[rel] = blobEntry{hash: plumbing.NewHash(d.NewHash), mode: gitModeFromDiff(d.Mode)}
+	}
+	if err := r.materializeTree(r.root, target, remove, tracked); err != nil {
+		return fmt.Errorf("materialize: %w", err)
 	}
 	return nil
 }

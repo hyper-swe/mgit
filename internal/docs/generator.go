@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/hyper-swe/mgit/internal/projectfile"
 )
 
 // DocFile describes a documentation file to generate.
@@ -60,7 +62,10 @@ func NewGenerator(outputDir string, rootCmd *cobra.Command, tools []MCPToolInfo,
 func (g *Generator) Generate(force bool) ([]GenerateResult, error) {
 	g.force = force
 
-	if err := os.MkdirAll(g.outputDir, 0o750); err != nil {
+	// The folder that holds the docs folder is the project; the docs folder and
+	// the files in it may be links inside it.
+	project, folder := filepath.Dir(g.outputDir), filepath.Base(g.outputDir)
+	if err := os.MkdirAll(project, 0o750); err != nil {
 		return nil, fmt.Errorf("create docs dir: %w", err)
 	}
 
@@ -68,7 +73,7 @@ func (g *Generator) Generate(force bool) ([]GenerateResult, error) {
 	var results []GenerateResult
 
 	for _, f := range files {
-		result, err := g.generateFile(f)
+		result, err := g.generateFile(project, folder+"/"+f.Name, f)
 		if err != nil {
 			return results, fmt.Errorf("generate %s: %w", f.Name, err)
 		}
@@ -78,25 +83,23 @@ func (g *Generator) Generate(force bool) ([]GenerateResult, error) {
 	return results, nil
 }
 
-func (g *Generator) generateFile(f DocFile) (GenerateResult, error) {
-	path := filepath.Join(g.outputDir, f.Name)
+func (g *Generator) generateFile(project, path string, f DocFile) (GenerateResult, error) {
+	file, err := projectfile.Open(project, path)
+	if err != nil {
+		return GenerateResult{}, err
+	}
+	defer file.Close()
 
-	if !f.AutoGen && !g.force {
-		if _, err := os.Stat(path); err == nil {
+	action := "created"
+	if file.Exists {
+		if !f.AutoGen && !g.force {
 			return GenerateResult{File: f.Name, Action: "skipped"}, nil
 		}
-	}
-
-	content := f.Generate()
-	action := "created"
-	if _, err := os.Stat(path); err == nil {
 		action = "updated"
 	}
-
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		return GenerateResult{}, fmt.Errorf("write %s: %w", f.Name, err)
+	if err := file.Write([]byte(f.Generate())); err != nil {
+		return GenerateResult{}, err
 	}
-
 	return GenerateResult{File: f.Name, Action: action}, nil
 }
 

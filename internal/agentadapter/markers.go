@@ -1,10 +1,14 @@
 package agentadapter
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/hyper-swe/mgit/internal/projectfile"
 )
 
 // replaceMarked replaces the text between begin and end markers (inclusive)
@@ -24,23 +28,14 @@ func replaceMarked(body, begin, end, section string) string {
 	return strings.TrimRight(body, "\n") + "\n\n" + section + "\n"
 }
 
-// upsertMarkedFile reads path, replaces (or appends) the marked section,
-// and writes it back, creating parent directories as needed. A path that
-// is not a regular file (e.g. a directory) surfaces the read error rather
-// than being clobbered. Refs: MGIT-11.11.2, MGIT-11.11.3
-func upsertMarkedFile(path, begin, end, section string) error {
-	existing, err := os.ReadFile(path) //nolint:gosec // worktree-owned generated file
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read %s: %w", filepath.Base(path), err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create dir for %s: %w", filepath.Base(path), err)
-	}
-	out := replaceMarked(string(existing), begin, end, section)
-	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { //nolint:gosec // worktree-owned generated file
-		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
-	}
-	return nil
+// upsertMarkedFile replaces (or appends) the marked section in the worktree's
+// file rel, creating the file and its folder as needed. A path that is not a
+// regular file (e.g. a directory), or leads out of the worktree, is an error
+// and nothing is written. Refs: MGIT-11.11.2, MGIT-11.11.3
+func upsertMarkedFile(worktreePath, rel, begin, end, section string) error {
+	return projectfile.Edit(worktreePath, rel, func(old []byte) ([]byte, error) {
+		return []byte(replaceMarked(string(old), begin, end, section)), nil
+	})
 }
 
 // hasMarkedBlock reports whether the file at path holds a block's begin
@@ -84,30 +79,25 @@ func stripMarked(body, begin, end string) (out string, found bool) {
 	}
 }
 
-// stripMarkedFile removes the marked block from path. A regular file left
-// with nothing but space held only the block, so it is removed; a symlink
-// is kept and its target rewritten. A missing file or one with no block is
-// left alone.
-func stripMarkedFile(path, begin, end string) error {
-	existing, err := os.ReadFile(path) //nolint:gosec // worktree-owned generated file
-	if os.IsNotExist(err) {
-		return nil
+// stripMarkedFile removes the marked block from the worktree's file rel. A
+// file left with nothing but space held only the block, so it is removed; one
+// reached through a link is kept and rewritten. A missing file or one with no
+// block is left alone.
+func stripMarkedFile(worktreePath, rel, begin, end string) error {
+	file, err := projectfile.Open(worktreePath, rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // the worktree itself is gone
 	}
 	if err != nil {
-		return fmt.Errorf("read %s: %w", filepath.Base(path), err)
+		return err
 	}
-	out, found := stripMarked(string(existing), begin, end)
-	if !found {
+	defer file.Close()
+	out, found := stripMarked(string(file.Data), begin, end)
+	switch {
+	case !found:
 		return nil
+	case !file.Linked && strings.TrimSpace(out) == "":
+		return file.Remove()
 	}
-	if info, lerr := os.Lstat(path); lerr == nil && info.Mode().IsRegular() && strings.TrimSpace(out) == "" {
-		if err := os.Remove(path); err != nil {
-			return fmt.Errorf("remove %s: %w", filepath.Base(path), err)
-		}
-		return nil
-	}
-	if err := os.WriteFile(path, []byte(out), 0o600); err != nil { //nolint:gosec // worktree-owned generated file
-		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
-	}
-	return nil
+	return file.Write([]byte(out))
 }

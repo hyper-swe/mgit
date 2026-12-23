@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/treefs"
 )
 
 // Single-character git-style status codes used in FileStatus.Staging and
@@ -347,23 +349,17 @@ func (ws *WorktreeStore) materializeCommit(commitHash plumbing.Hash, currentHead
 		}
 	}
 
-	for path, entry := range target {
-		if err := ws.repo.writeEntryToDisk(path, entry); err != nil {
-			return err
-		}
-	}
-
-	// Remove files that were tracked at the old HEAD but not in the target tree.
+	// Files that were tracked at the old HEAD but not in the target tree go.
+	var remove []string
+	tracked := make(map[string]bool, len(currentHead))
 	for path := range currentHead {
-		if _, ok := target[path]; ok {
-			continue
-		}
-		abs := filepath.Join(ws.repo.root, filepath.FromSlash(path))
-		if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", path, err)
+		tracked[path] = true
+		if _, ok := target[path]; !ok {
+			remove = append(remove, path)
 		}
 	}
-	return nil
+	sort.Strings(remove)
+	return ws.repo.materializeTree(ws.repo.root, target, remove, tracked)
 }
 
 // MaterializeBranchTo writes the tree of branchName's tip commit into destRoot
@@ -406,10 +402,8 @@ func (ws *WorktreeStore) MaterializeBranchTo(_ context.Context, branchName, dest
 	if err := os.MkdirAll(destRoot, 0o750); err != nil {
 		return fmt.Errorf("materialize branch %s: mkdir %s: %w", branchName, destRoot, err)
 	}
-	for path, entry := range target {
-		if err := ws.repo.writeEntryToDir(destRoot, path, entry); err != nil {
-			return fmt.Errorf("materialize branch %s: %w", branchName, err)
-		}
+	if err := ws.repo.materializeTree(destRoot, target, nil, nil); err != nil {
+		return fmt.Errorf("materialize branch %s: %w", branchName, err)
 	}
 
 	// Carry gitignored-but-build-required artifacts (e.g. a generated web/dist
@@ -433,12 +427,16 @@ func (ws *WorktreeStore) Clean(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("clean: %w", err)
 	}
+	root, err := treefs.Open(ws.repo.root)
+	if err != nil {
+		return fmt.Errorf("clean: %w", err)
+	}
+	defer func() { _ = root.Close() }()
 	for _, f := range files {
 		if f.Worktree != statusUntracked {
 			continue
 		}
-		abs := filepath.Join(ws.repo.root, filepath.FromSlash(f.Path))
-		if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
+		if err := root.Remove(f.Path); err != nil {
 			return fmt.Errorf("clean %s: %w", f.Path, err)
 		}
 	}

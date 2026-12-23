@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/hyper-swe/mgit/internal/model"
 )
 
 // m builds a manifest from path->hash pairs; the mode is irrelevant to the
@@ -174,4 +176,23 @@ func TestCompute_PrivateStoreIsNeverSynced(t *testing.T) {
 
 	assert.Equal(t, []string{"a.go"}, plan.Update, "only the worktree file syncs")
 	assert.Empty(t, plan.Conflicts, "the private store is not a conflict; it is out of scope")
+}
+
+// TestCompute_TheStoreInAnotherSpellingIsNeverSynced: some disks take these
+// names for the store or the repository itself.
+func TestCompute_TheStoreInAnotherSpellingIsNeverSynced(t *testing.T) {
+	for _, name := range []string{".MGIT", ".Git", "MGIT~1", ".mgit."} {
+		t.Run(name, func(t *testing.T) {
+			plan := Compute(m(), m(name+"/HEAD", "v2", "a.go", "v2"), m())
+			assert.Equal(t, []string{"a.go"}, plan.Update, "only the worktree file syncs")
+
+			plan = Compute(m(name+"/HEAD", "v1"), m(), m(name+"/HEAD", "v1"))
+			assert.Empty(t, plan.Delete)
+			assert.Empty(t, plan.Conflicts)
+
+			record := m()
+			record.RecordChange(name+"/HEAD", model.FileModeRegular, []byte("text"), false)
+			assert.Empty(t, record)
+		})
+	}
 }

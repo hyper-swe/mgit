@@ -1,12 +1,14 @@
 package sandboxd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"sort"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -75,6 +77,50 @@ func TestCeilingManager_ForwardsTheBootImageCheck(t *testing.T) {
 		"a backend without the check has no objection")
 }
 
+// lockingManager is a backend that holds a lock while a sync record is
+// published, and hands the callback its state directory.
+type lockingManager struct {
+	launchingManager
+	syncMu sync.Mutex
+	dir    string
+	gotID  string
+}
+
+func (m *lockingManager) WithSyncRecord(_ context.Context, id string, publish func(string) error) error {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+	m.gotID = id
+	return publish(m.dir)
+}
+
+// Publication holds the backend's sync lock through the wrapper. Without the
+// forwarding the callback would still run, with no lock and no directory, and
+// nothing would say so. Refs: HSWE-17.246.20, MGIT-251
+func TestCeilingManager_ForwardsTheSyncRecordLock(t *testing.T) {
+	const id = "01JXLOCK00000000000000000"
+	refused := errors.New("the record could not be written")
+	backend := &lockingManager{launchingManager: launchingManager{fakeManager: *newFakeManager()}, dir: "/state/" + id}
+	var wrapped model.SandboxManager = NewCeilingManager(backend, 2, 0, 0)
+	locker, ok := wrapped.(model.SyncRecordLocker)
+	require.True(t, ok, "the wrapper offers the sync record lock")
+
+	calls := 0
+	err := locker.WithSyncRecord(context.Background(), id, func(dir string) error {
+		calls++
+		assert.Equal(t, backend.dir, dir, "the backend's record directory reaches the callback")
+		if backend.syncMu.TryLock() {
+			backend.syncMu.Unlock()
+			assert.Fail(t, "the backend's sync lock is not held during the callback")
+		}
+		return refused
+	})
+	assert.ErrorIs(t, err, refused, "the callback's own error comes back")
+	assert.Equal(t, 1, calls, "the callback runs once")
+	assert.Equal(t, id, backend.gotID, "the backend gets the same sandbox id")
+	assert.True(t, backend.syncMu.TryLock(), "the lock is released afterwards")
+	backend.syncMu.Unlock()
+}
+
 // The case list comes from the SERVICE's source, which the wrapper does not
 // control: every optional extension the service type-asserts on its manager
 // must be one the wrapper forwards, so the next extension cannot be added to
@@ -89,6 +135,7 @@ func TestCeilingManager_ForwardsEveryExtensionTheServiceAsksFor(t *testing.T) {
 		"NetworkModeEnforcer":   reflect.TypeOf((*model.NetworkModeEnforcer)(nil)).Elem(),
 		"WorktreeLayoutChecker": reflect.TypeOf((*model.WorktreeLayoutChecker)(nil)).Elem(),
 		"BootImageChecker":      reflect.TypeOf((*model.BootImageChecker)(nil)).Elem(),
+		"SyncRecordLocker":      reflect.TypeOf((*model.SyncRecordLocker)(nil)).Elem(),
 	}
 	files, err := filepath.Glob(filepath.Join("..", "service", "*.go"))
 	require.NoError(t, err)

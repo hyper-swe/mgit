@@ -3,8 +3,8 @@ package agentadapter
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
+
+	"github.com/hyper-swe/mgit/internal/projectfile"
 )
 
 // DecisionDeny refuses a tool call outright. It is Codex's fail-closed
@@ -61,22 +61,9 @@ func DecideCodex(in HookInput, sandboxAvailable, denied bool) HookOutput {
 // enforcement possible: the hook must apply to THIS task's worktree and
 // not to everything the user opens. Refs: MGIT-149
 func WriteCodexHooks(worktreePath, hookCommand string) error {
-	path := worktreeFilePath(worktreePath, CodexHooksFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create .codex dir: %w", err)
-	}
-	existing, err := os.ReadFile(path) //nolint:gosec // worktree-owned generated path
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read codex hooks: %w", err)
-	}
-	merged, err := MergeCodexHooks(existing, hookCommand)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, merged, 0o600); err != nil {
-		return fmt.Errorf("write codex hooks: %w", err)
-	}
-	return nil
+	return projectfile.Edit(worktreePath, CodexHooksFile, func(old []byte) ([]byte, error) {
+		return MergeCodexHooks(old, hookCommand)
+	})
 }
 
 // MergeCodexHooks merges the mgit Bash PreToolUse entry into an existing

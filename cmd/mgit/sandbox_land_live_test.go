@@ -108,7 +108,7 @@ func liveLandScenario(t *testing.T, hostSync bool) {
 	// Registered before launch, so even a failed first boot gets cleanup.
 	t.Cleanup(func() {
 		if paths, err := resolveSandboxPaths(root); err == nil {
-			if data, err := os.ReadFile(paths.daemonLog); err == nil { //nolint:gosec // G304: this fixture's own daemon log
+			if data, err := readLiveLandFile(filepath.Dir(paths.daemonLog), daemonLogName); err == nil {
 				for _, line := range strings.Split(string(data), "\n") {
 					if strings.Contains(line, "notify_land_error") || strings.Contains(line, "notify_landed") {
 						t.Logf("test daemon land event: %s", line)
@@ -155,6 +155,9 @@ func liveLandScenario(t *testing.T, hostSync bool) {
 		// No guest-side writes: only the actual sync can supply these bytes.
 		guestScript = "test \"$(cat src/existing.txt)\" = 'guest changed existing'; test \"$(cat src/new.txt)\" = 'guest created source'; test \"$(cat docs/new.txt)\" = 'guest created documentation'; "
 	}
+	if !hostSync {
+		guestScript += "chmod 755 src/new.txt; "
+	}
 	guest := liveLandCommand(t, native, cli, "sandbox", "exec", "--task-id", task, "--timeout", "90s", "--", "sh", "-ec",
 		guestScript+"mgit add -- src/existing.txt src/new.txt docs/new.txt; mgit commit --task-id MGIT-317 --agent-id land-regression -m 'test: guest native delivery' --json")
 	liveLandSnapshot(t, "after guest commit, before host log: root", root)
@@ -178,6 +181,21 @@ func liveLandScenario(t *testing.T, hostSync bool) {
 		}
 	}
 
+	// Wait for publication above, not just the guest command's exit.
+	if !hostSync {
+		check := func(script string) {
+			t.Helper()
+			liveLandCommand(t, native, cli, "sandbox", "exec", "--task-id", task, "--timeout", "90s", "--", "sh", "-ec", script)
+		}
+		for range 2 {
+			check(`test -x src/new.txt; test "$(cat src/new.txt)" = 'guest created source'; test "$(cat src/existing.txt)" = 'guest changed existing'`)
+		}
+		if err := os.WriteFile(filepath.Join(native, "src", "new.txt"), []byte("host follow-up"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check(`test -x src/new.txt; test "$(cat src/new.txt)" = 'host follow-up'`)
+	}
+
 	if hostSync {
 		const hostConflict = "conflicting host edit\n"
 		if err := os.WriteFile(filepath.Join(native, "src", "existing.txt"), []byte(hostConflict), 0600); err != nil {
@@ -190,7 +208,7 @@ func liveLandScenario(t *testing.T, hostSync bool) {
 		if err == nil || !strings.Contains(refusal, "native projection would overwrite") || !strings.Contains(refusal, "mgit restore") {
 			t.Fatalf("expected actionable pending-projection conflict, got err=%v %s", err, refusal)
 		}
-		data, err := os.ReadFile(filepath.Join(native, "src", "existing.txt")) //nolint:gosec // G304: fixed path in this test-owned native fixture
+		data, err := readLiveLandFile(native, "src", "existing.txt")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,7 +233,7 @@ func liveLandScenario(t *testing.T, hostSync bool) {
 		if err != nil || mode.Mode().Perm()&0111 == 0 {
 			t.Fatalf("land did not restore executable guest mode: mode=%v err=%v", mode, err)
 		}
-		backup, err := os.ReadFile(filepath.Join(fixture, "conflicting-host-backup.txt")) //nolint:gosec // G304: fixed backup in this test-owned fixture
+		backup, err := readLiveLandFile(fixture, "conflicting-host-backup.txt")
 		if err != nil || string(backup) != hostConflict {
 			t.Fatalf("host backup lost: %q %v", backup, err)
 		}
@@ -280,7 +298,7 @@ func liveLandSnapshot(t *testing.T, phase, dir string) map[string]string {
 	t.Helper()
 	out := make(map[string]string)
 	for path := range liveLandExpected() {
-		data, err := os.ReadFile(filepath.Join(dir, path)) //nolint:gosec // G304: fixed paths in this test's own fixture
+		data, err := readLiveLandFile(dir, path)
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
@@ -350,7 +368,7 @@ func liveLandDaemonPIDs(t *testing.T, daemon, root string) []int {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, err := os.ReadFile(resolved) //nolint:gosec // G304: resolved test-built daemon
+		data, err := readLiveLandFile(filepath.Dir(daemon), filepath.Base(daemon))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,4 +376,13 @@ func liveLandDaemonPIDs(t *testing.T, daemon, root string) []int {
 		pids = append(pids, pid)
 	}
 	return pids
+}
+
+func readLiveLandFile(dir string, parts ...string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(filepath.Join(parts...))
 }

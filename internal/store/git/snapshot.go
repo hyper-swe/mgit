@@ -16,6 +16,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/hyper-swe/mgit/internal/model"
+	"github.com/hyper-swe/mgit/internal/treefs"
 )
 
 // snapshotRefPrefix is the ref namespace passive snapshots live in.
@@ -286,11 +287,10 @@ func (ss *SnapshotStore) Materialize(ctx context.Context, snapshotID, dest strin
 // than from user input, but a restore writes to a directory the operator named
 // and a traversal here would write outside it. Refs: MGIT-110
 func writeSnapshotFile(dest string, f *object.File) error {
-	full := filepath.Join(dest, filepath.FromSlash(f.Name))
-	if rel, err := filepath.Rel(dest, full); err != nil || strings.HasPrefix(rel, "..") {
+	if _, err := treefs.Clean(f.Name); err != nil {
 		return fmt.Errorf("snapshot restore: path %q escapes the destination", f.Name)
 	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+	if err := os.MkdirAll(dest, 0o750); err != nil {
 		return fmt.Errorf("snapshot restore: create dir: %w", err)
 	}
 	content, err := f.Contents()
@@ -303,7 +303,8 @@ func writeSnapshotFile(dest string, f *object.File) error {
 			mode = 0o700
 		}
 	}
-	if err := os.WriteFile(full, []byte(content), mode); err != nil {
+	if err := updateFile(dest, f.Name, []byte(content), mode); err != nil {
+		err = &os.PathError{Op: "write", Path: f.Name, Err: err}
 		return fmt.Errorf("snapshot restore: write %s: %w", f.Name, err)
 	}
 	return nil

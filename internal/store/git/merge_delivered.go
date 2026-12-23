@@ -149,8 +149,7 @@ func (m *MergeStore) FastForwardDelivered(ctx context.Context, branch, targetHas
 	// outside it is identical in all three versions, so the host file is put
 	// back exactly as it was. Refs: HSWE-45.2
 	for path, content := range keep {
-		abs := filepath.Join(m.repo.root, filepath.FromSlash(path))
-		if err := os.WriteFile(abs, content, 0o600); err != nil { //nolint:gosec // path validated against root above
+		if err := updateFile(m.repo.root, path, content, 0o600); err != nil {
 			return fmt.Errorf("native projection: keep generated %s: %w", path, err)
 		}
 	}
@@ -238,6 +237,15 @@ func (m *MergeStore) VerifyDelivered(_ context.Context, tip string) error {
 		}
 		actual := blobEntry{hash: plumbing.ComputeHash(plumbing.BlobObject, data), mode: mode}
 		if actual != want {
+			// Publication preserves the host-generated block. Still verify
+			// the file type and every byte outside it against the landed tip.
+			generated, err := m.generatedPathSet()
+			if err != nil {
+				return err
+			}
+			if generated[path] && m.blockOnlyDrift(data, actual, want, want) {
+				continue
+			}
 			return fmt.Errorf("native delivery read-back mismatch at %s", path)
 		}
 	}
@@ -314,4 +322,73 @@ func (m *MergeStore) blobBytes(h plumbing.Hash) ([]byte, error) {
 	}
 	defer r.Close() //nolint:errcheck // read-only blob reader
 	return io.ReadAll(r)
+}
+
+// ParentCheck decides whether to replay a change given its first-parent
+// entry. A missing entry is distinct from an empty file.
+type ParentCheck func(path string, mode model.FileDiffMode, data []byte, exists bool) bool
+
+// VisitLandedChanges reads only committed entries. A rename includes removal
+// of the old path. The parent check runs before recording each change.
+func (m *MergeStore) VisitLandedChanges(ctx context.Context, hash string, accept ParentCheck, visit func(string, model.FileDiffMode, []byte, bool)) error {
+	obj, err := m.commitObject(hash)
+	if err != nil {
+		return err
+	}
+	var before map[string]blobEntry
+	if len(obj.ParentHashes) > 0 {
+		before, err = m.commitFiles(obj.ParentHashes[0].String())
+		if err != nil {
+			return err
+		}
+	}
+	after, err := m.commitFiles(hash)
+	if err != nil {
+		return err
+	}
+	apply := func(path string, next blobEntry, deleted bool) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		prev, exists := before[path]
+		if !deleted && exists && prev == next {
+			return nil
+		}
+		if accept != nil {
+			var data []byte
+			if exists {
+				prior, readErr := m.blobBytes(prev.hash)
+				if readErr != nil {
+					return readErr
+				}
+				data = prior
+			}
+			if !accept(path, diffModeFromGit(prev.mode), data, exists) {
+				return nil
+			}
+		}
+		if deleted {
+			visit(path, model.FileModeRegular, nil, true)
+			return nil
+		}
+		data, err := m.blobBytes(next.hash)
+		if err != nil {
+			return err
+		}
+		visit(path, diffModeFromGit(next.mode), data, false)
+		return nil
+	}
+	for path := range before {
+		if _, ok := after[path]; !ok {
+			if err := apply(path, blobEntry{}, true); err != nil {
+				return err
+			}
+		}
+	}
+	for path, entry := range after {
+		if err := apply(path, entry, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }

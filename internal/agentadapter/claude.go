@@ -14,8 +14,8 @@ package agentadapter
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
+
+	"github.com/hyper-swe/mgit/internal/projectfile"
 )
 
 // Permission decisions a PreToolUse hook may return. "ask" defers to the
@@ -90,22 +90,9 @@ func RewriteCommand(command string) string {
 // Bash commands through hookCommand. Existing user settings are preserved.
 // Refs: MGIT-11.11.1
 func WriteClaudeSettings(worktreePath, hookCommand string) error {
-	path := worktreeFilePath(worktreePath, ClaudeSettingsFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create .claude dir: %w", err)
-	}
-	existing, err := os.ReadFile(path) //nolint:gosec // worktree-owned settings path
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read settings: %w", err)
-	}
-	merged, err := MergeClaudeSettings(existing, hookCommand)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, merged, 0o600); err != nil {
-		return fmt.Errorf("write settings: %w", err)
-	}
-	return nil
+	return projectfile.Edit(worktreePath, ClaudeSettingsFile, func(old []byte) ([]byte, error) {
+		return MergeClaudeSettings(old, hookCommand)
+	})
 }
 
 // MergeClaudeSettings merges the mgit Bash PreToolUse hook and the
