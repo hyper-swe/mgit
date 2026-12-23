@@ -325,11 +325,16 @@ jobs:
           cp "$prebuilt" "$src/libkrunfw-$LIBKRUNFW_VERSION-prebuilt-aarch64.tgz"
           ls -l "$src"
 
+      # Artifacts hand files to later jobs of the same run, so they are kept
+      # one day, not the 90-day default: storage is billed. To re-run only a
+      # downstream job after that, re-run the whole run.
+      # scripts/ci/artifact-retention-test.rb holds every upload to this.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-sandboxd-${{ matrix.arch }}
           path: ${{ runner.temp }}/prebuilt/
           if-no-files-found: error
+          retention-days: 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.arch == 'amd64' && (github.ref_type == 'tag' || inputs.release_artifacts)
@@ -337,6 +342,7 @@ jobs:
           name: linux-sources
           path: ${{ runner.temp }}/dist-sources/
           if-no-files-found: error
+          retention-days: 1
 
   # The macOS libkrunfw tarball install.sh's opt-in step downloads, assembled
   # for every pull request by scripts/release/build-darwin-libkrunfw.sh from
@@ -406,6 +412,7 @@ jobs:
           name: darwin-libkrunfw
           path: ${{ runner.temp }}/dist-libkrunfw/
           if-no-files-found: error
+          retention-days: 1
 
   # The macOS sandbox daemon, built and verified for every pull request by
   # scripts/release/build-darwin-sandboxd.sh; the release ships the artifact
@@ -471,6 +478,7 @@ jobs:
           name: darwin-sandboxd-arm64
           path: ${{ runner.temp }}/prebuilt/
           if-no-files-found: error
+          retention-days: 1
 
   # THE DOCUMENTED USER PATH ON LINUX, as a release user meets it: the
   # release-shaped Linux layout (the archive's own goreleaser build ids, the
