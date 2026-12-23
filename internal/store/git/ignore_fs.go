@@ -12,7 +12,7 @@ import (
 
 // ignoreReadFS is the filesystem the project's .gitignore files are read
 // through. It differs from a plain one in what a directory listing shows:
-// anything the project walk would not enter (excludedNames, and a nested mgit
+// anything the project walk would not enter (excludedName, and a nested mgit
 // root such as a linked worktree) is absent, and a name that disappears
 // between the listing and its stat is absent too rather than an error.
 //
@@ -61,7 +61,7 @@ func (f *ignoreReadFS) ReadDir(path string) ([]os.FileInfo, error) {
 	}
 	infos := make([]os.FileInfo, 0, len(entries))
 	for _, e := range entries {
-		if excludedNames[e.Name()] {
+		if excludedName(e.Name()) {
 			continue
 		}
 		if e.IsDir() && isNestedMgitRoot(filepath.Join(dir, e.Name())) {

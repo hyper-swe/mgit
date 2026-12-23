@@ -63,8 +63,15 @@ func routedFamilyIDs() []string {
 
 // reportRouting prints the routing posture at provisioning time: the full
 // per-family matrix, plus a single unmissable verdict when --agent named one.
+// The tiers hold only for wiring that is in place: when some of it was not
+// written (routed == false), no tier is claimed for any family.
 // Refs: MGIT-149
-func reportRouting(out io.Writer, fam *agentadapter.Family, declared string) {
+func reportRouting(out io.Writer, fam *agentadapter.Family, declared string, routed bool) {
+	if !routed {
+		_, _ = fmt.Fprintln(out, "Command routing: INCOMPLETE — some agent wiring was not written (see the warnings above). "+
+			"Do not count on commands being routed or refused; verify with `hostname; whoami` inside the agent.")
+		return
+	}
 	_, _ = fmt.Fprint(out, agentadapter.RoutingReport())
 	for _, line := range agentadapter.RoutingStatusLines() {
 		_, _ = fmt.Fprintln(out, line)

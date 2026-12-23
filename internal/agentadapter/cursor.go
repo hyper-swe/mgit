@@ -3,9 +3,9 @@ package agentadapter
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
+
+	"github.com/hyper-swe/mgit/internal/projectfile"
 )
 
 // Cursor's beforeShellExecution permission values. Unlike Codex, Cursor
@@ -108,22 +108,9 @@ func routesThroughMgit(command string) bool {
 // worktree's .cursor/hooks.json, preserving the user's own hooks and never
 // duplicating mgit's own on repeated writes. Refs: MGIT-149
 func WriteCursorHooks(worktreePath, hookCommand string) error {
-	path := worktreeFilePath(worktreePath, CursorHooksFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create .cursor dir: %w", err)
-	}
-	existing, err := os.ReadFile(path) //nolint:gosec // worktree-owned generated path
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read cursor hooks: %w", err)
-	}
-	merged, err := MergeCursorHooks(existing, hookCommand)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, merged, 0o600); err != nil {
-		return fmt.Errorf("write cursor hooks: %w", err)
-	}
-	return nil
+	return projectfile.Edit(worktreePath, CursorHooksFile, func(old []byte) ([]byte, error) {
+		return MergeCursorHooks(old, hookCommand)
+	})
 }
 
 // MergeCursorHooks merges the mgit beforeShellExecution entry into an

@@ -109,7 +109,7 @@ func TestRemoveForGuest_Symlink_RemovesTheLinkAndLeavesItsTargetIntact(t *testin
 			dir := t.TempDir()
 			path := tt.setup(t, dir)
 
-			require.NoError(t, removeForGuest(path))
+			require.NoError(t, removeAt(t, path))
 
 			_, err := os.Lstat(path)
 			assert.True(t, os.IsNotExist(err), "the planned path itself must be gone: %v", err)

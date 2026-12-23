@@ -85,8 +85,7 @@ func ContainmentStatusLine(c Containment) string {
 // (regeneration on policy change) and preserving all surrounding user
 // content. CLAUDE.md is created if absent. Refs: MGIT-11.11.2
 func UpsertClaudeMd(worktreePath string, env SandboxEnv) error {
-	path := worktreeFilePath(worktreePath, ClaudeMdFile)
-	return upsertMarkedFile(path, claudeMdBeginMarker, claudeMdEndMarker, RenderClaudeMdSection(env))
+	return upsertMarkedFile(worktreePath, ClaudeMdFile, claudeMdBeginMarker, claudeMdEndMarker, RenderClaudeMdSection(env))
 }
 
 // RemoveSandboxBlocks takes the generated block out of the worktree's
@@ -94,8 +93,8 @@ func UpsertClaudeMd(worktreePath string, env SandboxEnv) error {
 // telling an agent that its shell is routed into a microVM. Refs: HSWE-47.8
 func RemoveSandboxBlocks(worktreePath string) error {
 	return errors.Join(
-		stripMarkedFile(worktreeFilePath(worktreePath, ClaudeMdFile), claudeMdBeginMarker, claudeMdEndMarker),
-		stripMarkedFile(worktreeFilePath(worktreePath, AgentsMdFile), claudeMdBeginMarker, claudeMdEndMarker),
+		stripMarkedFile(worktreePath, ClaudeMdFile, claudeMdBeginMarker, claudeMdEndMarker),
+		stripMarkedFile(worktreePath, AgentsMdFile, claudeMdBeginMarker, claudeMdEndMarker),
 	)
 }
 

@@ -111,6 +111,7 @@ func (m *Manager) syncLocked(ctx context.Context, sb *sandbox, opts model.Worktr
 		DryRun:           opts.DryRun,
 	})
 	if err != nil {
+		m.recordRefusedSync(sb, opts, err)
 		return refusalReport(err), err
 	}
 	report := toReport(res)
@@ -127,6 +128,24 @@ func (m *Manager) syncLocked(ctx context.Context, sb *sandbox, opts model.Worktr
 	report.Detail = note
 	m.auditSync(sb, report)
 	return report, nil
+}
+
+// recordRefusedSync logs a sync that delivered nothing it can vouch for. A
+// refusal wrote nothing; another failure may have come during the write, and
+// this line is then the only trace of it. A dry run refused nothing.
+func (m *Manager) recordRefusedSync(sb *sandbox, opts model.WorktreeSyncOptions, err error) {
+	if opts.DryRun {
+		return
+	}
+	event, msg := "sync_failed", "worktree sync failed; nothing was written"
+	switch {
+	case errors.Is(err, worktreesync.ErrConflict):
+		event, msg = "sync_refused", "worktree sync refused; nothing was written"
+	case worktreesync.MayHaveWritten(err):
+		msg = "worktree sync failed; the guest's tree may be partly updated"
+	}
+	m.cfg.Logger.Warn(msg, "event", event, "sandbox_id", sb.info.ID,
+		"task_id", sb.info.TaskID, "force", opts.Force, "error", err.Error())
 }
 
 // refusalReport turns a conflict refusal into the classification that caused

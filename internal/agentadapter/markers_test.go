@@ -48,7 +48,7 @@ func TestStripMarkedFile_KeepsASymlink(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	require.NoError(t, stripMarkedFile(link, testBegin, testEnd))
+	require.NoError(t, stripMarkedFile(dir, AgentsMdFile, testBegin, testEnd))
 
 	info, err := os.Lstat(link)
 	require.NoError(t, err, "the link is kept")
@@ -56,4 +56,12 @@ func TestStripMarkedFile_KeepsASymlink(t *testing.T) {
 	left, err := os.ReadFile(target) //nolint:gosec // a file this test wrote
 	require.NoError(t, err)
 	assert.Empty(t, string(left), "the target lost the block")
+}
+
+// A worktree that was deleted before its sandbox was removed holds no block, and
+// taking the blocks out does not make it again.
+func TestRemoveSandboxBlocks_AMissingWorktreeHoldsNone(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	require.NoError(t, RemoveSandboxBlocks(gone))
+	assert.NoDirExists(t, gone)
 }

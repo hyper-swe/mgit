@@ -8,6 +8,9 @@ import "io/fs"
 // symlink race cannot be closed at open() time here.
 const noFollowFlag = 0
 
+// nonBlockFlag has no use where a folder cannot hold a pipe.
+const nonBlockFlag = 0
+
 // linkIdentity cannot report inode and link count on this platform, so
 // hardlink containment is unverifiable and the export is refused (fail
 // closed). The sandbox backends artifact export serves are unix-only in v1

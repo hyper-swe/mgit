@@ -329,3 +329,25 @@ func readLink(t *testing.T, path string) string {
 	require.NoError(t, err)
 	return target
 }
+
+// TestBuild_AStoreInAnotherSpellingIsDropped: some disks take these names for
+// .git or .mgit. Refs: SEC-03
+func TestBuild_AStoreInAnotherSpellingIsDropped(t *testing.T) {
+	for _, store := range []string{".GIT", ".MGIT", "MGIT~1"} {
+		for _, depth := range []string{"", "vendor"} {
+			t.Run(store+"_"+depth, func(t *testing.T) {
+				wt := t.TempDir()
+				dir := filepath.Join(wt, depth, store)
+				require.NoError(t, os.MkdirAll(dir, 0o750))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "x"), []byte("LEAK"), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(wt, depth, "keep.txt"), []byte("keep"), 0o600))
+
+				stage := filepath.Join(t.TempDir(), "stage")
+				require.NoError(t, Build(wt, privateStoreWith(t), stage))
+
+				assert.NoFileExists(t, filepath.Join(stage, depth, store, "x"))
+				assert.FileExists(t, filepath.Join(stage, depth, "keep.txt"))
+			})
+		}
+	}
+}

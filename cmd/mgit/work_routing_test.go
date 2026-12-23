@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hyper-swe/mgit/internal/agentadapter"
+	"github.com/hyper-swe/mgit/internal/model"
 )
 
 // The silence being fixed: provisioning printed one "Containment:" line about
@@ -137,4 +138,36 @@ func TestWorkSetup_RequireRouting_WithoutAgent_IsRejected(t *testing.T) {
 		workOptions{Path: path, TaskID: "MGIT-149g", LaunchSandbox: true, RequireRouting: true}, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--agent")
+}
+
+// --require-routing is a promise about this worktree, not only about the agent
+// family: when the wiring was not written, no sandbox is started and the command
+// fails. The worktree is there by then, so the error names it. Without the flag
+// the launch goes on, with a warning.
+func TestWorkSetup_RequireRouting_RefusesWhenTheWiringWasNotWritten(t *testing.T) {
+	for _, agent := range []string{"claude", "codex", "cursor"} {
+		for name, required := range map[string]bool{"required": true, "not_required": false} {
+			t.Run(agent+"/"+name, func(t *testing.T) {
+				path := t.TempDir()
+				linkTo(t, path, "."+agent, t.TempDir())
+				client := &fakeSandboxClient{}
+
+				out, wt, err := runWorkSetup(t, &fakeWorktreeAdder{}, workOptions{
+					Path: path, TaskID: "MGIT-149h", LaunchSandbox: true, Image: validationStubImageRef,
+					Network: model.NetworkModeNone, Agent: agent, RequireRouting: required,
+				}, okConnect(client))
+
+				require.NotNil(t, wt, "the worktree was made")
+				assert.Contains(t, out, "warning:")
+				if !required {
+					require.NoError(t, err)
+					assert.NotNil(t, client.launched, "without the flag the sandbox is launched")
+					return
+				}
+				require.ErrorContains(t, err, "--require-routing")
+				assert.ErrorContains(t, err, "mgit worktree remove "+path)
+				assert.Nil(t, client.launched, "no sandbox is started")
+			})
+		}
+	}
 }

@@ -120,6 +120,8 @@ func TestProjectStructure_NoExtraDirectories(t *testing.T) {
 		"branchguard":   true, // pre-push branch-scope check for this repo's own branches (MGIT-142)
 		"doctor":        true, // standing checks converting closed incidents (MGIT-162, R-H300)
 		"historyexport": true, // versioned task-history export document (MGIT-297)
+		"treefs":        true, // directory tree entries by their path (HSWE-17.246.20)
+		"projectfile":   true, // the files mgit keeps for the user in a project (HSWE-17.246.20)
 	}
 
 	entries, err := os.ReadDir(filepath.Join(root, "internal"))

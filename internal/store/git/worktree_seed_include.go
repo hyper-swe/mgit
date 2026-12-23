@@ -2,11 +2,14 @@ package git
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/hyper-swe/mgit/internal/treefs"
 )
 
 // seedIncludeFileName is the store-local config (under .mgit/) listing
@@ -116,7 +119,7 @@ func (r *Repository) walkSeedSubtree(prefix string) ([]string, error) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() {
+		if d.IsDir() || hasNoContent(d.Type()) {
 			return nil
 		}
 		rel, err := filepath.Rel(r.root, abs)
@@ -158,7 +161,7 @@ func (r *Repository) matchSeedFiles(glob string) ([]string, error) {
 			}
 			return nil
 		}
-		if d.IsDir() {
+		if d.IsDir() || hasNoContent(d.Type()) {
 			return nil
 		}
 		ok, matchErr := filepath.Match(glob, rel)
@@ -194,20 +197,18 @@ func (r *Repository) copyWorkingFileToDir(destRoot, rel string) error {
 		}
 		return fmt.Errorf("stat seed file %s: %w", rel, err)
 	}
-	dst := filepath.Join(destRoot, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-		return fmt.Errorf("mkdir for seed file %s: %w", rel, err)
-	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		target, rerr := os.Readlink(src)
 		if rerr != nil {
 			return fmt.Errorf("read seed symlink %s: %w", rel, rerr)
 		}
-		if rmErr := os.Remove(dst); rmErr != nil && !os.IsNotExist(rmErr) {
-			return fmt.Errorf("replace seed file %s: %w", rel, rmErr)
+		dest, oErr := treefs.Open(destRoot)
+		if oErr != nil {
+			return fmt.Errorf("open seed destination: %w", oErr)
 		}
-		if lErr := os.Symlink(target, dst); lErr != nil {
-			return fmt.Errorf("write seed symlink %s: %w", rel, lErr)
+		defer func() { _ = dest.Close() }()
+		if lErr := dest.WriteLink(rel, target); lErr != nil {
+			return fmt.Errorf("replace seed file %s: %w", rel, lErr)
 		}
 		return nil
 	}
@@ -215,9 +216,11 @@ func (r *Repository) copyWorkingFileToDir(destRoot, rel string) error {
 	if err != nil {
 		return fmt.Errorf("read seed file %s: %w", rel, err)
 	}
-	//nolint:gosec // dst = destRoot + rel; rel is validated by validateRelPath
-	// (rejects absolute/traversal/.git/.mgit) so it cannot escape destRoot.
-	if err := os.WriteFile(dst, data, info.Mode().Perm()); err != nil {
+	err = updateFile(destRoot, rel, data, info.Mode().Perm())
+	if errors.Is(err, treefs.ErrParent) {
+		return fmt.Errorf("mkdir for seed file %s: %w", rel, err)
+	}
+	if err != nil {
 		return fmt.Errorf("write seed file %s: %w", rel, err)
 	}
 	return nil

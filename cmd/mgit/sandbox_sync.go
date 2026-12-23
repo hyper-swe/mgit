@@ -33,7 +33,8 @@ func sandboxSyncCmd(connect connectFunc) *cobra.Command {
 			"a path only the guest changed is KEPT, because a sync carries host changes\n" +
 			"and this one carries none. A path both sides changed differently is a\n" +
 			"CONFLICT: the sync is refused entirely and every conflicting path is named.\n" +
-			"--force overwrites those and reports each one destroyed. To discard an edit\n" +
+			"--force overwrites those and reports each one destroyed. Force does not help\n" +
+			"for a path whose reason says so. To discard an edit\n" +
 			"only the guest made, change the host content and\n" +
 			"sync — it is then a conflict --force overwrites — or `mgit sandbox remove\n" +
 			"<task> --force` and relaunch to re-deliver everything. --dry-run reports\n" +
@@ -242,5 +243,5 @@ func writeSyncConflicts(w io.Writer, report *model.WorktreeSyncReport) {
 		return
 	}
 	_, _ = fmt.Fprintln(w,
-		"  Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences. Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one.")
+		"  Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences. Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one. Force does not help for a path whose reason says so.")
 }

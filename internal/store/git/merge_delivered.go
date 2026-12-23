@@ -149,8 +149,7 @@ func (m *MergeStore) FastForwardDelivered(ctx context.Context, branch, targetHas
 	// outside it is identical in all three versions, so the host file is put
 	// back exactly as it was. Refs: HSWE-45.2
 	for path, content := range keep {
-		abs := filepath.Join(m.repo.root, filepath.FromSlash(path))
-		if err := os.WriteFile(abs, content, 0o600); err != nil { //nolint:gosec // path validated against root above
+		if err := updateFile(m.repo.root, path, content, 0o600); err != nil {
 			return fmt.Errorf("native projection: keep generated %s: %w", path, err)
 		}
 	}

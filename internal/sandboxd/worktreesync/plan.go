@@ -22,20 +22,12 @@ package worktreesync
 
 import (
 	"io/fs"
+	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/hyper-swe/mgit/internal/store/gittree"
 )
-
-// storePrefix is the guest's private mgit store, which sync never touches.
-//
-// The guest commits INTO it and land carries those commits back out; a sync
-// that overwrote it would destroy exactly the work the airlock exists to
-// deliver. It is out of scope rather than a conflict — there is nothing for a
-// caller to resolve. Refs: SEC-03, MGIT-71
-const storePrefix = ".mgit/"
-
-// storeRoot is the store directory itself (the prefix without its separator).
-const storeRoot = ".mgit"
 
 // Entry is one path's identity in a tree: content hash plus mode. The mode
 // participates because an executable bit is a real edit.
@@ -60,6 +52,22 @@ const (
 	// independently created. Overwriting would destroy guest work that was
 	// never delivered.
 	ReasonCreatedInGuest Reason = "created in the guest; the host now has a file of the same name"
+
+	// The reasons below are about where a path leads in the guest's tree, not
+	// about its content, so --force does not resolve them.
+
+	// ReasonFolderReplaced is set when a folder of the path is a link or a
+	// file in the guest.
+	ReasonFolderReplaced Reason = "a folder of this path is not a folder in the guest; --force does not change this"
+	// ReasonFolderInGuest is set when the guest has a folder with content where
+	// the host has a file or a link.
+	ReasonFolderInGuest Reason = "the guest has a folder with content under this name; --force does not change this"
+	// ReasonNotListed is set when the guest's tree holds an entry its listing
+	// does not name: it was just made, or its name differs only in letter case.
+	ReasonNotListed Reason = "the guest has another entry under this name, just made or spelled differently; --force does not change this"
+	// ReasonFolderSpelled is set when the guest's disk takes a folder of the path
+	// for one that is spelled differently and holds content of the guest's own.
+	ReasonFolderSpelled Reason = "the guest has a folder of this path under another spelling, with content of its own; --force does not change this"
 )
 
 // Conflict is one path the sync will not touch, and why.
@@ -72,6 +80,8 @@ type Conflict struct {
 	// host-deleted path died in Apply on a stat of the candidate tree.
 	// Refs: MGIT-167
 	HostAbsent bool
+	// Fixed marks a conflict that --force does not override.
+	Fixed bool
 }
 
 // Plan is the computed sync: an all-or-nothing set of updates and deletes, or
@@ -90,6 +100,9 @@ type Plan struct {
 	// reconcile advances the record even if nothing needs copying.
 	reconcile bool
 	forced    bool
+	// create holds the updates the guest's listing has no entry for. They are
+	// created and never opened, so an entry made there meanwhile is kept.
+	create map[string]bool
 }
 
 // Empty reports whether there is nothing to do.
@@ -98,15 +111,30 @@ func (p Plan) Empty() bool {
 }
 
 // Blocked reports whether conflicts prevent this plan from being applied. A
-// forced plan is never blocked.
-func (p Plan) Blocked() bool { return !p.forced && len(p.Conflicts) > 0 }
+// forced plan is blocked only by a conflict that force does not override.
+func (p Plan) Blocked() bool {
+	if !p.forced {
+		return len(p.Conflicts) > 0
+	}
+	return hasFixed(p.Conflicts)
+}
+
+func hasFixed(conflicts []Conflict) bool {
+	for _, c := range conflicts {
+		if c.Fixed {
+			return true
+		}
+	}
+	return false
+}
 
 // Overridden lists the paths a forced plan overwrites despite guest-side
-// changes. Empty unless the plan was forced. Every one of these is audited:
+// changes. Empty unless the plan was forced and can be applied. Every one of
+// these is audited:
 // destroying un-landed work silently is the failure this package exists to
 // avoid, and --force does not make it acceptable to do so unrecorded.
 func (p Plan) Overridden() []string {
-	if !p.forced {
+	if !p.forced || p.Blocked() {
 		return nil
 	}
 	out := make([]string, 0, len(p.Conflicts))
@@ -120,7 +148,7 @@ func (p Plan) Overridden() []string {
 // (deletes stay deletes), keeping the conflict list for the audit record.
 func (p Plan) Forced() Plan {
 	out := Plan{Update: append([]string(nil), p.Update...), Delete: append([]string(nil), p.Delete...),
-		Conflicts: p.Conflicts, GuestOnly: p.GuestOnly, reconcile: p.reconcile, forced: true}
+		Conflicts: p.Conflicts, GuestOnly: p.GuestOnly, reconcile: p.reconcile, forced: true, create: p.create}
 	for _, c := range p.Conflicts {
 		// A conflict is an update unless the host no longer has the path, in
 		// which case honoring the host means deleting it. Refs: MGIT-167
@@ -149,7 +177,7 @@ func sameVersion(a, b Entry) bool {
 // change can overwrite an untouched guest copy, but not a divergent edit.
 // Equal independent changes need only a record update. Refs: ADR-011
 func Compute(delivered, host, guest Manifest) Plan {
-	var plan Plan
+	plan := Plan{create: map[string]bool{}}
 	for path, h := range host {
 		if skipPath(path) {
 			continue
@@ -162,6 +190,9 @@ func Compute(delivered, host, guest Manifest) Plan {
 		switch {
 		case !present || (known && sameVersion(g, d)):
 			plan.Update = append(plan.Update, path)
+			if !present {
+				plan.create[path] = true
+			}
 		case sameVersion(h, g):
 			plan.reconcile = true
 		case known && sameVersion(h, d):
@@ -215,8 +246,15 @@ func (p *Plan) appendDeletes(delivered, host, guest Manifest) {
 }
 
 // skipPath reports whether a path is out of sync's scope entirely.
+//
+// The guest commits INTO its private .mgit store and land carries those commits
+// back out; a sync that overwrote it would destroy exactly the work the airlock
+// exists to deliver. It is out of scope rather than a conflict: there is nothing
+// for a caller to resolve. Refs: SEC-03, MGIT-71
 func skipPath(path string) bool {
 	// .git at the root is the repository the guest was given (FEAT-6.114.1):
 	// the guest's own, never host content.
-	return path == storeRoot || strings.HasPrefix(path, storePrefix) || path == ".git" || strings.HasPrefix(path, ".git/")
+	// A name that some disk takes for one of the two counts as well.
+	top, _, _ := strings.Cut(filepath.ToSlash(path), "/")
+	return gittree.Reserved(top)
 }

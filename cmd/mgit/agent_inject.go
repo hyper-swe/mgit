@@ -28,21 +28,27 @@ const claudeHookCommand = "mgit sandbox claude-hook"
 // the host (the honest-open posture, made explicit in the CLAUDE.md block).
 //
 // It is best-effort: a write failure is surfaced as a warning but does NOT fail
-// worktree creation. Refs: MGIT-11.11.1, MGIT-11.11.3, MGIT-47
-func injectAgentAdapters(warn io.Writer, worktreePath string, contained bool) {
+// worktree creation. It reports whether all the wiring was written, so the
+// caller does not claim routing that is not there.
+// Refs: MGIT-11.11.1, MGIT-11.11.3, MGIT-47
+func injectAgentAdapters(warn io.Writer, worktreePath string, contained bool) (wired bool) {
 	if !contained {
 		// Honest-open: no sandbox requested or available. Install no routing
 		// wiring — the agent runs commands directly on the host, as the CLAUDE.md
 		// block now states. Never a fail-closed shim that blocks basic commands.
-		return
+		return false
 	}
+	wired = true
 	if err := agentadapter.WriteClaudeSettings(worktreePath, claudeHookCommand); err != nil {
 		_, _ = fmt.Fprintf(warn, "warning: could not write Claude sandbox routing config (%v); "+
 			"agent commands will prompt instead of auto-routing\n", err)
+		wired = false
 	}
 	if err := agentadapter.InstallCooperativeAdapters(worktreePath, currentMgitBin(), agentadapter.SandboxEnv{}); err != nil {
 		_, _ = fmt.Fprintf(warn, "warning: could not install cooperative agent adapters (%v)\n", err)
+		wired = false
 	}
+	return wired
 }
 
 // currentMgitBin resolves the absolute path of the running mgit binary so
@@ -80,9 +86,13 @@ func writeSandboxEnvDoc(warn io.Writer, info *model.SandboxInfo, writtenBy strin
 		MemoryMB:  info.MemoryMB,
 		WrittenBy: writtenBy,
 	}
+	// Only a file that was written is recorded as mgit's own, and one that could
+	// not be written does not keep the other from being updated.
+	var written []string
 	if err := agentadapter.UpsertClaudeMd(info.WorktreePath, env); err != nil {
 		_, _ = fmt.Fprintf(warn, "warning: could not update CLAUDE.md sandbox section (%v)\n", err)
-		return
+	} else {
+		written = append(written, agentadapter.ClaudeMdFile)
 	}
 	// AGENTS.md gets the SAME posture, from the same renderers. Without this an
 	// AGENTS.md-reading agent is routed into the sandbox while learning nothing
@@ -91,10 +101,11 @@ func writeSandboxEnvDoc(warn io.Writer, info *model.SandboxInfo, writtenBy strin
 	// worktree is already usable, and losing the doc must not lose the sandbox.
 	if err := agentadapter.UpsertAgentsMd(info.WorktreePath, env); err != nil {
 		_, _ = fmt.Fprintf(warn, "warning: could not update AGENTS.md sandbox section (%v)\n", err)
+	} else {
+		written = append(written, agentadapter.AgentsMdFile)
 	}
-	if err := gitstore.RecordGeneratedPaths(info.WorktreePath,
-		[]string{agentadapter.ClaudeMdFile, agentadapter.AgentsMdFile}); err != nil {
-		_, _ = fmt.Fprintf(warn, "warning: could not record mgit's generated CLAUDE.md (%v); "+
-			"it may be swept into commits by `mgit commit -a`\n", err)
+	if err := gitstore.RecordGeneratedPaths(info.WorktreePath, written); err != nil {
+		_, _ = fmt.Fprintf(warn, "warning: could not record mgit's generated agent files (%v); "+
+			"they may be swept into commits by `mgit commit -a`\n", err)
 	}
 }

@@ -294,4 +294,5 @@ func TestSyncConflictExportBeforeForce(t *testing.T) {
 	require.Contains(t, out.String(), "draft.txt")
 	require.Contains(t, out.String(), "Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences.")
 	require.Contains(t, out.String(), "Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one.")
+	require.Contains(t, out.String(), "Force does not help for a path whose reason says so.")
 }

@@ -14,4 +14,7 @@ If both sides change a file differently, sync names the conflict and leaves
 the files alone. Save the guest copy with
 `mgit sandbox export --task-id <id> <guest-path> <host-path>` before
 resolving the differences. Use `--force` only to discard conflicting guest
-changes.
+changes. Force does not help for a path whose reason says so.
+
+Pipes, sockets and devices in the worktree are not copied into the sandbox,
+and `mgit status` does not list them.

@@ -227,8 +227,8 @@ func planEntry(root, path, rel string, d fs.DirEntry, links map[uint64]*linkRef)
 		mode, source := observedMode(path, info)
 		return entry{rel: rel, mode: mode, modeSource: source}, info.Size(), nil
 	default:
-		return entry{}, 0, fmt.Errorf("%w: %q is a %s, which cannot be exported",
-			ErrUnsafePath, rel, d.Type().String())
+		return entry{}, 0, fmt.Errorf("%w: %q is not a file, link or folder and cannot be exported; export what is beside it by name",
+			ErrUnsafePath, rel)
 	}
 }
 
@@ -361,11 +361,16 @@ func copyRegular(src, dst string, mode fs.FileMode, remaining int64) (string, in
 	if remaining < 0 {
 		return "", 0, fmt.Errorf("%w: %s", ErrLimitExceeded, src)
 	}
-	in, err := os.OpenFile(src, os.O_RDONLY|noFollowFlag, 0) //nolint:gosec // src is a planned path inside the manager-owned staged tree, opened O_NOFOLLOW
+	in, err := os.OpenFile(src, os.O_RDONLY|noFollowFlag|nonBlockFlag, 0) //nolint:gosec // src is a planned path inside the manager-owned staged tree, opened O_NOFOLLOW
 	if err != nil {
 		return "", 0, fmt.Errorf("artifact export: open %s: %w", src, err)
 	}
 	defer func() { _ = in.Close() }()
+	if info, err := in.Stat(); err != nil {
+		return "", 0, fmt.Errorf("artifact export: read %s: %w", src, err)
+	} else if !info.Mode().IsRegular() {
+		return "", 0, fmt.Errorf("%w: %s is no longer a regular file", ErrUnsafePath, src)
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		return "", 0, fmt.Errorf("artifact export: create parent of %s: %w", dst, err)
 	}

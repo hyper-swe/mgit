@@ -2,6 +2,7 @@ package worktreesync
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ type Result struct {
 	// of the query — today the only way to discover a conflict is to attempt
 	// work and be refused. Refs: MGIT-76
 	Conflicts []Conflict
-	// Blocked reports that a real, unforced sync would be refused. Only
+	// Blocked reports that a real sync with the same Force would be refused. Only
 	// meaningful on a dry run: a blocked real sync returns ConflictError
 	// instead of a Result. Refs: MGIT-76
 	Blocked bool
@@ -67,6 +68,13 @@ func (e *ConflictError) Error() string {
 	paths := make([]string, 0, len(e.Conflicts))
 	for _, c := range e.Conflicts {
 		paths = append(paths, fmt.Sprintf("%s (%s)", c.Path, c.Reason))
+	}
+	if hasFixed(e.Conflicts) {
+		return fmt.Sprintf("%v: %d path(s) cannot be delivered: %s; nothing was written. "+
+			"The guest runs no command until this is resolved. To repair it there, first undo the host change to these paths, "+
+			"then fix the paths in the guest and make the change again. "+
+			"Or save the guest's work with mgit sandbox land or mgit sandbox export, then remove the sandbox and launch it again.",
+			ErrConflict, len(e.Conflicts), strings.Join(paths, ", "))
 	}
 	return fmt.Sprintf("%v: %d path(s) changed in the guest since delivery: %s; "+
 		"Save the guest copy with mgit sandbox export --task-id <id> <guest-path> <host-path> before resolving differences. Only to discard conflicting guest changes, use mgit sandbox sync --task-id <id> --force. It replaces or deletes those paths and reports each one.",
@@ -134,6 +142,9 @@ func Sync(req Request) (Result, error) {
 	if req.Force {
 		plan = plan.Forced()
 	}
+	if plan, err = checkDestinations(req.GuestTree, plan, guest); err != nil {
+		return Result{}, err
+	}
 	if req.DryRun {
 		// A query stops HERE — after the same staging build and the same
 		// collision policy a real sync runs, which is what makes the report
@@ -145,8 +156,30 @@ func Sync(req Request) (Result, error) {
 	if plan.Blocked() {
 		return Result{}, &ConflictError{Conflicts: plan.Conflicts, GuestOnly: plan.GuestOnly}
 	}
+	if err := deliver(req, candidate, plan, host); err != nil {
+		return Result{}, &writeError{err}
+	}
+	res := classify(plan, false)
+	res.Entries = deliveredEntries(host, plan.Update)
+	return res, nil
+}
+
+// writeError marks a failure that came when writing had begun.
+type writeError struct{ error }
+
+func (e *writeError) Unwrap() error { return e.error }
+
+// MayHaveWritten reports whether a failed Sync may have changed the guest's
+// tree. Every other failure came before the first write.
+func MayHaveWritten(err error) bool {
+	var w *writeError
+	return errors.As(err, &w)
+}
+
+// deliver applies the plan, reads it back and records the new baseline.
+func deliver(req Request, candidate string, plan Plan, host Manifest) error {
 	if err := applyPlan(candidate, req.GuestTree, plan); err != nil {
-		return Result{}, err
+		return err
 	}
 	// READ THE DELIVERY BACK before reporting it.
 	//
@@ -162,19 +195,14 @@ func Sync(req Request) (Result, error) {
 	// Refs: MGIT-164
 	landed, err := BuildManifest(req.GuestTree)
 	if err != nil {
-		return Result{}, fmt.Errorf("worktree sync: read back the guest tree: %w", err)
+		return fmt.Errorf("worktree sync: read back the guest tree: %w", err)
 	}
 	if err := VerifyDelivery(plan, host, landed); err != nil {
-		return Result{}, err
+		return err
 	}
 	// The baseline moves only after a VERIFIED apply, so a failed sync
 	// re-derives the same work next time rather than losing track of it.
-	if err := SaveManifest(req.StateDir, host); err != nil {
-		return Result{}, err
-	}
-	res := classify(plan, false)
-	res.Entries = deliveredEntries(host, plan.Update)
-	return res, nil
+	return SaveManifest(req.StateDir, host)
 }
 
 // deliveredEntries picks the staged entries of the delivered paths out of
