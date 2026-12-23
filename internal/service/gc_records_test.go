@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -70,28 +71,42 @@ func TestGCService_Run_KeepsRecordedCommitsWithOneRefForALine(t *testing.T) {
 }
 
 // A recorded commit without its whole history gets no ref, which would make
-// every later gc fail. gc says so, and deletes no old pack.
-func TestGCService_Run_IncompleteRecordedCommit_KeepsTheOldPacks(t *testing.T) {
+// every later gc fail. gc says so, and keeps the old pack that holds a part of
+// it. A pack whose objects are all in the new one goes, so the store does not
+// grow with every gc.
+func TestGCService_Run_IncompleteRecordedCommit_KeepsThePackItNeeds(t *testing.T) {
 	env, gcSvc := setupGCEnv(t)
 	ctx := context.Background()
+	raw := func(kind plumbing.ObjectType, content string) string {
+		id, err := env.repo.WriteRawObject(kind, []byte(content))
+		require.NoError(t, err)
+		return id
+	}
+	blob := plumbing.NewHash(raw(plumbing.BlobObject, "only here\n"))
+	tree := raw(plumbing.TreeObject, "100644 only.txt\x00"+string(blob[:]))
+	whole := raw(plumbing.CommitObject, "tree "+tree+
+		"\nauthor a <a@mgit> 1700000000 +0000\ncommitter a <a@mgit> 1700000000 +0000\n\nnot recorded\n")
+	ref := filepath.Join(env.repo.MgitDir(), "refs", "heads", "for-one-gc")
+	require.NoError(t, os.WriteFile(ref, []byte(whole+"\n"), 0o600))
 	_, err := gcSvc.Run(ctx, GCRequest{Aggressive: true})
 	require.NoError(t, err)
-	packs := packCount(t, env)
-	require.Equal(t, 1, packs)
+	require.NoError(t, os.Remove(ref))
+	require.Equal(t, 1, packCount(t, env))
 	gone := "1111111111111111111111111111111111111111"
-	strayCommit(t, env, emptyTreeID, gone, "its parent is gone")
+	needs := strayCommit(t, env, tree, gone, "its parent is gone")
 	strayCommit(t, env, gone, "", "its tree is gone")
-	_, err = env.commit.CreateCommit(ctx, CreateCommitRequest{AllowEmpty: true, TaskID: gcTask, AgentID: "a", Message: "new"})
-	require.NoError(t, err)
 
-	for run := range 2 {
+	for run := range 3 {
+		_, err = env.commit.CreateCommit(ctx, CreateCommitRequest{AllowEmpty: true, TaskID: gcTask, AgentID: "a", Message: fmt.Sprintf("new %d", run)})
+		require.NoError(t, err)
 		result, err := gcSvc.Run(ctx, GCRequest{Aggressive: true})
 		require.NoError(t, err, "run %d", run)
 		assert.Equal(t, 2, result.Incomplete, "run %d", run)
 		assert.Zero(t, result.KeptRefs, "run %d", run)
+		assert.Equal(t, 2, packCount(t, env), "run %d: the pack that is needed and the new one", run)
+		_, err = gitstore.NewCommitStore(env.repo).GetFileFromCommit(ctx, needs, "only.txt")
+		assert.NoError(t, err, "run %d", run)
 	}
-
-	assert.Greater(t, packCount(t, env), packs, "an old pack was deleted")
 }
 
 // A record whose commit never was in this store, as after a bundle import,

@@ -72,3 +72,23 @@ func TestGC_KeepsEveryRecordedCommit(t *testing.T) {
 		})
 	}
 }
+
+// A recorded commit with a link cannot be packed. gc says so, and does not call
+// it missing.
+func TestGC_RecordedCommitWithALink_SaysWhyItIsNotPacked(t *testing.T) {
+	const task = "MGIT-83"
+	root := projectWithGit(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	require.NoError(t, runCLI(t, "worktree", "add", wt, "--task-id", task))
+	t.Chdir(wt)
+	linkTo(t, wt, "lnk", "seed.txt")
+	require.NoError(t, runCLI(t, "commit", "-a", "-m", "add a link"))
+	t.Chdir(root)
+	require.NoError(t, runCLI(t, "branch", "--delete", "task/"+task, "--force"))
+
+	out, err := runCLIOut(t, "gc", "--aggressive")
+
+	require.NoError(t, err)
+	assert.Contains(t, out, "1 recorded commits cannot be packed")
+	assert.Contains(t, out, "hold a link")
+}
