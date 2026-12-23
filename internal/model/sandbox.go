@@ -820,3 +820,10 @@ func (c CapabilityRequest) Key() string {
 	}
 	return c.Capability
 }
+
+// ReviewTaskPrefix starts the task id of every review guest. A review guest
+// is launched directly on the backend manager and never registers with the
+// sandbox service, and its attestation states additional_exec=false: a
+// command addressed to one is refused, and the refusal says so.
+// Refs: FEAT-3.347.14
+const ReviewTaskPrefix = "REVIEW-"
