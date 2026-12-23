@@ -12,5 +12,6 @@ An object whose content does not match its id is not packed. `mgit gc` names it,
 
 **Tests** (`internal/store/git`). `TestGCStore_PackLooseObjects_StoppedAnywhere_LosesNothing` ends gc at each change it makes to
 the disk, and also lets each single change fail, and then reads every object with a store opened anew.
-`TestGCStore_PackLooseObjects_DamagedObject_DeletesNothing`, `TestGCStore_Repack_SyncsBeforeItDeletes` and
+`TestGCStore_PackLooseObjects_DamagedObject_DeletesNothing`, `TestGCStore_Repack_PackDamagedOnDisk_DeletesNothing`,
+`TestReadBack_OtherContentUnderTheID_IsAnError`, `TestGCStore_Repack_SyncsBeforeItDeletes` and
 `TestGCStore_Repack_Twice_LeavesOnePackAndNoStage` hold the rest.

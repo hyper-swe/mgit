@@ -2,10 +2,12 @@ package git
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,4 +71,45 @@ func TestGCStore_Repack_Twice_LeavesOnePackAndNoStage(t *testing.T) {
 		assert.NoDirExists(t, filepath.Join(from, mgitDirName, gcStageDir))
 		assert.Empty(t, unreadable(from, all))
 	}
+}
+
+// A pack that is damaged on its way to the disk is found before anything is
+// deleted. Refs: FR-13.2
+func TestGCStore_Repack_PackDamagedOnDisk_DeletesNothing(t *testing.T) {
+	dir, all := packedAndLoose(t)
+	objects := filepath.Join(dir, mgitDirName, "objects")
+	before := filesBelow(t, objects)
+	gc := gcStoreOn(t, dir, &faults{})
+	syncDisk := gc.sync
+	gc.sync = func(path string) error {
+		if err := syncDisk(path); err != nil || filepath.Ext(path) != ".pack" {
+			return err
+		}
+		if err := os.Chmod(path, 0o600); err != nil {
+			return err
+		}
+		return os.Truncate(path, 20)
+	}
+
+	err := gc.PackLooseObjects(context.Background(), true)
+
+	assert.ErrorContains(t, err, "nothing was deleted")
+	assert.Equal(t, before, filesBelow(t, objects))
+	assert.Empty(t, unreadable(dir, all))
+}
+
+// go-git gives an object back without a look at its id.
+func TestReadBack_OtherContentUnderTheID_IsAnError(t *testing.T) {
+	repo := initTestRepo(t)
+	createCommitWithFile(t, repo, "one.txt", "one\n", "MGIT-1.1")
+	id := plumbing.ComputeHash(plumbing.BlobObject, []byte("one\n"))
+	require.NoError(t, readBack(plainStore(repo.Root()), id))
+	wrong := plumbing.NewHash("1111111111111111111111111111111111111111")
+	objects := filepath.Join(repo.MgitDir(), "objects")
+	content, err := os.ReadFile(filepath.Join(objects, id.String()[:2], id.String()[2:]))
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(objects, "11"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(objects, "11", wrong.String()[2:]), content, 0o600))
+
+	assert.ErrorContains(t, readBack(plainStore(repo.Root()), wrong), id.String())
 }
