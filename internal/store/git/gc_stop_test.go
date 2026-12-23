@@ -230,7 +230,7 @@ func TestGCStore_PackLooseObjects_DamagedObject_DeletesNothing(t *testing.T) {
 	other, err := os.ReadFile(file("two\n"))
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(file("one\n")))
-	require.NoError(t, os.WriteFile(file("one\n"), other, 0o600))
+	require.NoError(t, os.WriteFile(file("one\n"), other, 0o600)) //nolint:gosec // a path the test builds under its own repository
 	before := filesBelow(t, objects)
 
 	err = NewGCStore(repo).PackLooseObjects(context.Background(), true)

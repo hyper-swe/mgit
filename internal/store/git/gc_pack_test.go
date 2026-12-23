@@ -106,10 +106,10 @@ func TestReadBack_OtherContentUnderTheID_IsAnError(t *testing.T) {
 	require.NoError(t, readBack(plainStore(repo.Root()), id))
 	wrong := plumbing.NewHash("1111111111111111111111111111111111111111")
 	objects := filepath.Join(repo.MgitDir(), "objects")
-	content, err := os.ReadFile(filepath.Join(objects, id.String()[:2], id.String()[2:]))
+	content, err := os.ReadFile(filepath.Join(objects, id.String()[:2], id.String()[2:])) //nolint:gosec // a path the test builds under its own repository
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(objects, "11"), 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(objects, "11", wrong.String()[2:]), content, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(objects, "11", wrong.String()[2:]), content, 0o600)) //nolint:gosec // a path the test builds under its own repository
 
 	assert.ErrorContains(t, readBack(plainStore(repo.Root()), wrong), id.String())
 }
