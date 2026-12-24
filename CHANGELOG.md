@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A password or key in a commit.** `mgit gc` keeps every commit that a task's records name, also one you would rather not have. Change the password or key first: that is what protects you. mgit has no command that removes one recorded commit, and squashing the task, deleting its branch or running `gc` does not remove it. Copies can also be in anything you made from the task, such as a patch, a commit in your git repository or a copy of the `.mgit` folder.
+
 ### Fixed
 
 - `mgit gc` keeps every commit that a task's records name. Before, it could
@@ -21,7 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was in place. It now writes the pack to the disk, reads every object back from
   it, and only then deletes. When an object does not match its id, `gc` names it
   and its file, says what to do, and deletes nothing.
-- **A password or key in a commit.** `mgit gc` keeps every commit that a task's records name, also one you would rather not have. Change the password or key first: that is what protects you. mgit has no command that removes one recorded commit, and squashing the task, deleting its branch or running `gc` does not remove it. Copies can also be in anything you made from the task, such as a patch, a commit in your git repository or a copy of the `.mgit` folder.
 
 ## [0.8.6] - 2026-12-23
 
