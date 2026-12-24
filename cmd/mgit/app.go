@@ -175,7 +175,7 @@ func OpenApp(path string) (*App, error) {
 		Restore:         service.NewRestoreService(repo, cs, path, idx),
 		Checkout:        service.NewCheckoutService(bs, ws, idx).WithCommits(cs),
 		Merge:           service.NewMergeService(repo, bs, ms, cs).WithLedger(idx),
-		GC:              service.NewGCService(gcs),
+		GC:              service.NewGCService(gcs, idx),
 		Bundle:          service.NewBundleService(idx, clock),
 		Sync:            service.NewSyncService(repo, ws, cs, boundTask, clock),
 		BoundTask:       boundTask,

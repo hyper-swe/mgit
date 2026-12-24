@@ -42,6 +42,14 @@ func gcCmd() *cobra.Command {
 			_, _ = fmt.Fprintf(os.Stdout,
 				"%s: %d → %d loose objects, %d bytes saved\n",
 				result.Status, result.LooseBefore, result.LooseAfter, result.BytesSaved)
+			if result.KeptRefs > 0 {
+				_, _ = fmt.Fprintf(os.Stdout,
+					"%d refs written under refs/mgit-kept for recorded commits that no branch leads to\n", result.KeptRefs)
+			}
+			if result.Incomplete > 0 {
+				_, _ = fmt.Fprintf(os.Stdout,
+					"%d recorded commits cannot be packed: a part of them is missing in this store, or they hold a link or a submodule. What the store has of them stays\n", result.Incomplete)
+			}
 			return nil
 		},
 	}

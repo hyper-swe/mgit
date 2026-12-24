@@ -123,6 +123,32 @@ func (s *Store) GetTaskCommits(ctx context.Context, taskID string) ([]CommitReco
 	return s.queryCommitRecords(ctx, querySQL, taskID)
 }
 
+// RecordedCommits returns every commit that a record names, once each, the
+// newest record first. Refs: FR-12
+func (s *Store) RecordedCommits(ctx context.Context) ([]string, error) {
+	var commits []string
+	err := s.ReadTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx,
+			"SELECT commit_hash FROM task_commits GROUP BY commit_hash ORDER BY MAX(id) DESC")
+		if err != nil {
+			return err
+		}
+		defer rows.Close() //nolint:errcheck // rows.Close error is non-critical after successful read
+		for rows.Next() {
+			var commit string
+			if err := rows.Scan(&commit); err != nil {
+				return err
+			}
+			commits = append(commits, commit)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list recorded commits: %w", err)
+	}
+	return commits, nil
+}
+
 // GetUnsandboxedCommits returns every commit recorded without sandbox
 // provenance (sandbox_id IS NULL) — the permanently visible gap that
 // require_sandbox closes (FR-17.6, F-02). The result is unpaginated:
