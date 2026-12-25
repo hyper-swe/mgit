@@ -239,6 +239,19 @@ release:
   prerelease: auto
   name_template: "mgit {{.Tag}}"
   header: |
+    {{ if eq .Tag "v0.8.7" -}}
+    ## Repairs to `mgit gc`
+
+    This release repairs two faults in `mgit gc`. In 0.8.6 and older releases it can delete the single commits of a finished task, and more than that when it is interrupted. No other command runs it. We recommend that all users upgrade.
+
+    - `mgit gc` now keeps every commit that a task's records name.
+    - A `gc` that is stopped, or that cannot finish because the disk is full, now loses nothing.
+
+    **A password or key in a commit.** `mgit gc` keeps every commit that a task's records name, also one you would rather not have. Change the password or key first: that is what protects you. mgit has no command that removes one recorded commit, and squashing the task, deleting its branch or running `gc` does not remove it. Copies can also be in anything you made from the task, such as a patch, a commit in your git repository or a copy of the `.mgit` folder.
+
+    Commits that are already lost do not come back. If you ran `mgit gc` with 0.8.6 or older, read [how to check your project](https://github.com/hyper-swe/mgit/blob/v0.8.7/README.md#if-you-ran-mgit-gc-with-086-or-older) before you run it again.
+
+    {{ end -}}
     {{ if eq .Tag "v0.8.5" -}}
     Isolated reviews now use the planned evidence directory. Preparation rejects unsupported configurations. After upgrading, rebuild review images and recreate review maps with the new image digests.
 
