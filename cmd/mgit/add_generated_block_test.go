@@ -38,7 +38,11 @@ func TestAddByName_AGeneratedBlockIsNotCommitted(t *testing.T) {
 	edited := strings.Replace(string(have), "rule one", "rule one\nrule two (a real edit)", 1)
 	require.NoError(t, os.WriteFile(filepath.Join(wt, "CLAUDE.md"), []byte(edited), 0o600)) //nolint:gosec // test fixture path under a temp dir
 
-	require.NoError(t, runCLI(t, "add", "CLAUDE.md"))
+	_, note, err := runCLICap(t, "add", "CLAUDE.md")
+	require.NoError(t, err)
+	assert.Contains(t, note, "a generated block beside your own text is left out",
+		"the note says what the commit will hold")
+	assert.NotContains(t, note, "also commits mgit's generated block")
 	out, errOut, err := runCLICap(t, "commit", "--task-id", "GEN-1", "-m", "edit the directive", "--json")
 	require.NoError(t, err, errOut)
 	var c struct {
@@ -54,6 +58,12 @@ func TestAddByName_AGeneratedBlockIsNotCommitted(t *testing.T) {
 	assert.NotContains(t, string(committed), "mgit-sandbox", "mgit's generated block is not")
 	assert.Equal(t, "# Project\n\nrule one\nrule two (a real edit)\n", string(committed),
 		"exactly the user's content: the edit, the rest of the file, and no stray blank line where the block was")
+
+	// The task's cumulative diff is what a reviewer reads. Refs: MGIT-134
+	taskDiff, errOut, err := runCLICap(t, "diff", "--task-id", "GEN-1")
+	require.NoError(t, err, errOut)
+	assert.Contains(t, taskDiff, "+rule two (a real edit)", "the task's diff shows the edit")
+	assert.NotContains(t, taskDiff, "BEGIN mgit-sandbox", "and not mgit's generated block")
 
 	after, err := os.ReadFile(filepath.Join(wt, "CLAUDE.md")) //nolint:gosec // test fixture path under a temp dir
 	require.NoError(t, err)
